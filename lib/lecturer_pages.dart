@@ -142,7 +142,7 @@ class _LecturerDashboardPageState extends State<LecturerDashboardPage> {
     };
   }
 
-  void reload() => setState(() => f = _load());
+  void reload() => setState(() { f = _load(); });
 
   @override
   Widget build(BuildContext context) {
@@ -333,7 +333,7 @@ class _LecturerCoursesPageState extends State<LecturerCoursesPage> {
       .eq('lecturer_id', supabase.auth.currentUser!.id)
       .order('code'));
 
-  void reload() => setState(() => f = _load());
+  void reload() => setState(() { f = _load(); });
 
   /// Dosen memilih sendiri kelas yang belum punya dosen pengampu.
   Future<void> claim() async {

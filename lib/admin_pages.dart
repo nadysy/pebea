@@ -1,3 +1,5 @@
+// admin_pages.dart  — taruh di folder lib/ (sejajar main.dart)
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -40,6 +42,26 @@ Future<void> _run(BuildContext c, Future<void> Function() job,
     if (c.mounted) notifyUser(c, 'Terjadi kesalahan: ${e.message}');
   } catch (e) {
     if (c.mounted) notifyUser(c, 'Terjadi kesalahan: $e');
+  }
+}
+
+String _mimeOf(String name) {
+  final ext = name.contains('.') ? name.split('.').last.toLowerCase() : '';
+  switch (ext) {
+    case 'pdf':
+      return 'application/pdf';
+    case 'doc':
+      return 'application/msword';
+    case 'docx':
+      return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    case 'ppt':
+      return 'application/vnd.ms-powerpoint';
+    case 'pptx':
+      return 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+    case 'zip':
+      return 'application/zip';
+    default:
+      return 'application/octet-stream';
   }
 }
 
@@ -99,7 +121,10 @@ class AsyncLoader<T> extends StatelessWidget {
   final Widget Function(T data) builder;
   final VoidCallback onRetry;
   const AsyncLoader(
-      {required this.future, required this.builder, required this.onRetry});
+      {super.key,
+        required this.future,
+        required this.builder,
+        required this.onRetry});
 
   @override
   Widget build(BuildContext context) => FutureBuilder<T>(
@@ -242,7 +267,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
     return out;
   }
 
-  void reload() => setState(() => f = _load());
+  void reload() => setState(() { f = _load(); });
 
   Future<void> logout() async {
     await supabase.auth.signOut();
@@ -387,7 +412,7 @@ class _AdminUsersPageState extends State<AdminUsersPage> {
       .select()
       .order('created_at', ascending: false));
 
-  void reload() => setState(() => f = _load());
+  void reload() => setState(() { f = _load(); });
 
   Future<void> editRole(Map<String, dynamic> u) async {
     String role = (u['role'] ?? 'mahasiswa').toString();
@@ -503,7 +528,7 @@ class _AdminCoursesPageState extends State<AdminCoursesPage> {
   Future<List<Map<String, dynamic>>> _load() async =>
       rowsOf(await supabase.from('rr_courses').select().order('code'));
 
-  void reload() => setState(() => f = _load());
+  void reload() => setState(() { f = _load(); });
 
   Future<void> edit([Map<String, dynamic>? c]) async {
     final lecturers = rowsOf(await supabase
@@ -672,12 +697,11 @@ class _AdminMaterialsPageState extends State<AdminMaterialsPage> {
 
   Future<List<Map<String, dynamic>>> _load() async => rowsOf(await supabase
       .from('rr_materials')
-      .select(
-      'id, title, content, title_en, content_en, meeting_no, rr_learning_videos(id, youtube_url)')
+      .select('id, title, content, title_en, content_en, meeting_no, file_path, file_name, rr_learning_videos(id, youtube_url)')
       .eq('course_id', widget.courseId)
       .order('meeting_no', ascending: true));
 
-  void reload() => setState(() => f = _load());
+  void reload() => setState(() { f = _load(); });
 
   String _videoOf(Map<String, dynamic> m) {
     final v = m['rr_learning_videos'];
@@ -686,56 +710,227 @@ class _AdminMaterialsPageState extends State<AdminMaterialsPage> {
   }
 
   Future<void> edit([Map<String, dynamic>? m]) async {
-    final v = await _form(
-      context,
-      m == null ? t2('Tambah materi', 'Add material') : t2('Ubah materi', 'Edit material'),
-      [
-        _Field('title', t2('Judul (Indonesia)', 'Title (Indonesian)'),
-            initial: (m?['title'] ?? '').toString()),
-        _Field('content', t2('Isi materi (Indonesia)', 'Content (Indonesian)'),
-            initial: (m?['content'] ?? '').toString(), lines: 5),
-        _Field('title_en', t2('Judul (Inggris, opsional)', 'Title (English, optional)'),
-            initial: (m?['title_en'] ?? '').toString()),
-        _Field('content_en', t2('Isi materi (Inggris, opsional)', 'Content (English, optional)'),
-            initial: (m?['content_en'] ?? '').toString(), lines: 5),
-        _Field('meeting_no', t2('Pertemuan ke-', 'Session no.'),
-            initial: (m?['meeting_no'] ?? '').toString(), number: true),
-        _Field('youtube', t2('Link YouTube (opsional)', 'YouTube link (optional)'),
-            initial: m == null ? '' : _videoOf(m)),
-      ],
+    final titleC = TextEditingController(text: (m?['title'] ?? '').toString());
+    final meetingC =
+    TextEditingController(text: (m?['meeting_no'] ?? '').toString());
+    final contentC =
+    TextEditingController(text: (m?['content'] ?? '').toString());
+    final titleEnC =
+    TextEditingController(text: (m?['title_en'] ?? '').toString());
+    final contentEnC =
+    TextEditingController(text: (m?['content_en'] ?? '').toString());
+    final youtubeC = TextEditingController(text: m == null ? '' : _videoOf(m));
+    final oldPath = m?['file_path']?.toString();
+    final oldName = m?['file_name']?.toString();
+    PlatformFile? newFile;
+    var removeFile = false;
+
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (d) => StatefulBuilder(
+        builder: (d, set) {
+          final shownName = newFile?.name ?? (removeFile ? null : oldName);
+          return AlertDialog(
+            title: Text(m == null
+                ? t2('Tambah materi', 'Add material')
+                : t2('Ubah materi', 'Edit material')),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  TextField(
+                      controller: titleC,
+                      decoration: InputDecoration(
+                          labelText: t2('Judul (Indonesia)', 'Title (Indonesian)'))),
+                  const SizedBox(height: 10),
+                  TextField(
+                      controller: titleEnC,
+                      decoration: InputDecoration(
+                          labelText: t2('Judul (Inggris)', 'Title (English)'))),
+                  const SizedBox(height: 10),
+                  TextField(
+                      controller: meetingC,
+                      keyboardType: TextInputType.number,
+                      decoration: InputDecoration(
+                          labelText: t2('Pertemuan ke-', 'Session no.'))),
+                  const SizedBox(height: 10),
+                  TextField(
+                      controller: contentC,
+                      minLines: 5,
+                      maxLines: 5,
+                      decoration: InputDecoration(
+                          labelText: t2('Isi materi (Indonesia)', 'Content (Indonesian)'))),
+                  const SizedBox(height: 10),
+                  TextField(
+                      controller: contentEnC,
+                      minLines: 5,
+                      maxLines: 5,
+                      decoration: InputDecoration(
+                          labelText: t2('Isi materi (Inggris)', 'Content (English)'))),
+                  const SizedBox(height: 10),
+                  TextField(
+                      controller: youtubeC,
+                      decoration: InputDecoration(
+                          labelText: t2('Link YouTube (opsional)',
+                              'YouTube link (optional)'))),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.black26),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            t2('File materi (bisa diunduh mahasiswa)',
+                                'Material file (students can download)'),
+                            style: const TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 6),
+                        Row(children: [
+                          const Icon(Icons.attach_file, size: 18),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              shownName ?? t2('Belum ada file', 'No file yet'),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (shownName != null)
+                            IconButton(
+                              tooltip: t2('Hapus file', 'Remove file'),
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: () => set(() {
+                                newFile = null;
+                                removeFile = true;
+                              }),
+                            ),
+                        ]),
+                        const SizedBox(height: 6),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.upload_file),
+                          label: Text(shownName == null
+                              ? t2('Pilih file', 'Choose file')
+                              : t2('Ganti file', 'Replace file')),
+                          onPressed: () async {
+                            try {
+                              final files = await FilePicker.pickFiles(
+                                type: FileType.custom,
+                                allowedExtensions: [
+                                  'pdf', 'doc', 'docx', 'ppt', 'pptx', 'zip'
+                                ],
+                              );
+                              if (files.isNotEmpty) {
+                                set(() {
+                                  newFile = files.first;
+                                  removeFile = false;
+                                });
+                              }
+                            } catch (e) {
+                              if (d.mounted) {
+                                notifyUser(d, 'Gagal memilih file: $e');
+                              }
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ]),
+              ),
+            ),
+            actions: [
+              TextButton(
+                  onPressed: () => Navigator.pop(d, false),
+                  child: Text(tx('Batal'))),
+              FilledButton(
+                  onPressed: () => Navigator.pop(d, true),
+                  child: Text(t2('Simpan', 'Save'))),
+            ],
+          );
+        },
+      ),
     );
-    if (v == null || !mounted) return;
-    if (v['title']!.isEmpty) {
+    if (ok != true || !mounted) return;
+
+    final titleText = titleC.text.trim();
+    final meetingNo = int.tryParse(meetingC.text.trim());
+    final contentText = contentC.text.trim();
+    final titleEnText = titleEnC.text.trim();
+    final contentEnText = contentEnC.text.trim();
+    final yt = youtubeC.text.trim();
+    final picked = newFile;
+    final drop = removeFile;
+
+    if (titleText.isEmpty) {
       notifyUser(context, t2('Judul wajib diisi.', 'Title is required.'));
       return;
     }
-    final yt = v['youtube']!;
     if (yt.isNotEmpty && !yt.startsWith('https://')) {
       notifyUser(context, 'Link YouTube tidak valid.');
       return;
     }
+
     await _run(context, () async {
       final data = {
         'course_id': widget.courseId,
-        'title': v['title'],
-        'content': v['content'],
-        'title_en': v['title_en']!.isEmpty ? null : v['title_en'],
-        'content_en': v['content_en']!.isEmpty ? null : v['content_en'],
-        'meeting_no': int.tryParse(v['meeting_no']!),
+        'title': titleText,
+        'content': contentText,
+        'title_en': titleEnText.isEmpty ? null : titleEnText,
+        'content_en': contentEnText.isEmpty ? null : contentEnText,
+        'meeting_no': meetingNo,
       };
       dynamic id;
       if (m == null) {
-        final r = await supabase.from('rr_materials').insert(data).select('id').single();
+        final r = await supabase
+            .from('rr_materials')
+            .insert(data)
+            .select('id')
+            .single();
         id = r['id'];
       } else {
         await supabase.from('rr_materials').update(data).eq('id', m['id']);
         id = m['id'];
       }
+
       await supabase.from('rr_learning_videos').delete().eq('material_id', id);
       if (yt.isNotEmpty) {
         await supabase.from('rr_learning_videos').insert(
-            {'material_id': id, 'title': v['title'], 'youtube_url': yt});
+            {'material_id': id, 'title': titleText, 'youtube_url': yt});
       }
+
+      // File materi
+      if (picked != null) {
+        final bytes = await picked.readAsBytes();
+        final safe = picked.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        final path =
+            '${widget.courseId}/${DateTime.now().millisecondsSinceEpoch}_$safe';
+        await supabase.storage.from('materials').uploadBinary(
+          path,
+          bytes,
+          fileOptions: FileOptions(
+            contentType: _mimeOf(picked.name),
+            upsert: false,
+          ),
+        );
+        await supabase
+            .from('rr_materials')
+            .update({'file_path': path, 'file_name': picked.name}).eq('id', id);
+        if (oldPath != null) {
+          try {
+            await supabase.storage.from('materials').remove([oldPath]);
+          } catch (_) {}
+        }
+      } else if (drop && oldPath != null) {
+        await supabase
+            .from('rr_materials')
+            .update({'file_path': null, 'file_name': null}).eq('id', id);
+        try {
+          await supabase.storage.from('materials').remove([oldPath]);
+        } catch (_) {}
+      }
+
       reload();
     }, ok: t2('Materi disimpan.', 'Material saved.'));
   }
@@ -748,6 +943,12 @@ class _AdminMaterialsPageState extends State<AdminMaterialsPage> {
     await _run(context, () async {
       await supabase.from('rr_learning_videos').delete().eq('material_id', m['id']);
       await supabase.from('rr_materials').delete().eq('id', m['id']);
+      final fp = m['file_path']?.toString();
+      if (fp != null && fp.isNotEmpty) {
+        try {
+          await supabase.storage.from('materials').remove([fp]);
+        } catch (_) {}
+      }
       reload();
     }, ok: t2('Materi dihapus.', 'Material deleted.'));
   }
@@ -775,10 +976,10 @@ class _AdminMaterialsPageState extends State<AdminMaterialsPage> {
               return Card(
                 child: ListTile(
                   leading: CircleAvatar(child: Text('${m['meeting_no'] ?? '-'}')),
-                  title: Text('${m['title']}'),
-                  subtitle: Text(_videoOf(m).isEmpty
-                      ? t2('Tanpa video', 'No video')
-                      : t2('Ada video', 'Has video')),
+                  title: Text(pickLang('${m['title']}', m['title_en']?.toString())),
+                  subtitle: Text(
+                      '${_videoOf(m).isEmpty ? t2('Tanpa video', 'No video') : t2('Ada video', 'Has video')}'
+                          ' • ${(m['file_name'] ?? '').toString().isEmpty ? t2('Tanpa file', 'No file') : '📎 ${m['file_name']}'}'),
                   onTap: () => edit(m),
                   trailing: IconButton(
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
@@ -821,7 +1022,7 @@ class _AdminAssignmentsPageState extends State<AdminAssignmentsPage> {
     return rowsOf(await base.order('deadline'));
   }
 
-  void reload() => setState(() => f = _load());
+  void reload() => setState(() { f = _load(); });
 
   Future<void> edit([Map<String, dynamic>? a]) async {
     final courseBase = supabase.from('rr_courses').select('id, name, code');
@@ -982,7 +1183,7 @@ class _AdminSubmissionsPageState extends State<AdminSubmissionsPage> {
       .select('id, file_path, file_name, score, feedback, submitted_at, rr_assignments(title), rr_profiles(full_name, email)')
       .order('submitted_at', ascending: false));
 
-  void reload() => setState(() => f = _load());
+  void reload() => setState(() { f = _load(); });
 
   Future<void> openFile(String path) async {
     await _run(context, () async {

@@ -32,6 +32,10 @@ const backgroundColor = Color(0xFFF7F7FC);
 /// Language switcher for all visible UI text (Indonesian <-> English).
 final ValueNotifier<bool> appEnglish = ValueNotifier<bool>(true);
 
+/// Naik setiap kali data kelas/tugas/progres selesai dimuat ulang,
+/// supaya halaman yang menampilkan progres ikut diperbarui.
+final ValueNotifier<int> dataVersion = ValueNotifier<int>(0);
+
 /// Pilih teks dari database sesuai bahasa aktif.
 /// Bila versi Inggris kosong, pakai teks Indonesia.
 String pickLang(String id, String? en) =>
@@ -198,6 +202,9 @@ String tx(String text) {
     "Pemrograman Berorientasi Objek": "Object-Oriented Programming",
     "Basis Data": "Database",
     "Desain Antarmuka": "Interface Design",
+    "Struktur Data": "Data Structures",
+    "Pemrograman Mobile": "Mobile Programming",
+    "Dasar Pemrograman": "Programming Fundamentals",
     "selesai": "complete",
     "Admin Kelas": "Class Admin",
     "NIM": "Student ID",
@@ -329,6 +336,8 @@ class MaterialItem {
   final String? contentEn;
   final int? meetingNo;
   final String? youtubeUrl;
+  final String? filePath;
+  final String? fileName;
 
   const MaterialItem({
     required this.id,
@@ -338,6 +347,8 @@ class MaterialItem {
     this.contentEn,
     this.meetingNo,
     this.youtubeUrl,
+    this.filePath,
+    this.fileName,
   });
 
   /// Judul & isi sesuai bahasa aplikasi (fallback ke Indonesia).
@@ -353,6 +364,8 @@ class MaterialItem {
       contentEn: row['content_en']?.toString(),
       meetingNo: (row['meeting_no'] as num?)?.toInt(),
       youtubeUrl: _extractYoutubeUrl(row['rr_learning_videos']),
+      filePath: row['file_path']?.toString(),
+      fileName: row['file_name']?.toString(),
     );
   }
 }
@@ -405,15 +418,46 @@ const _icons = [
 Future<void> refreshData() async {
   final c = await supabase
       .from('rr_courses')
-      .select('code, name, lecturer')
+      .select('id, code, name, lecturer')
       .order('code');
+
+  // Progres = materi yang ditandai selesai / jumlah materi di kelas itu.
+  final totalByCourse = <String, int>{};
+  final doneByCourse = <String, int>{};
+  try {
+    final uid = supabase.auth.currentUser?.id;
+    final mats = await supabase.from('rr_materials').select('id, course_id');
+    final doneRows = uid == null
+        ? <dynamic>[]
+        : await supabase
+        .from('rr_material_progress')
+        .select('material_id')
+        .eq('user_id', uid);
+    final doneIds = {for (final d in doneRows) d['material_id'].toString()};
+    for (final m in mats) {
+      final cid = m['course_id'].toString();
+      totalByCourse[cid] = (totalByCourse[cid] ?? 0) + 1;
+      if (doneIds.contains(m['id'].toString())) {
+        doneByCourse[cid] = (doneByCourse[cid] ?? 0) + 1;
+      }
+    }
+  } catch (_) {
+    // Tabel progres belum dibuat: kelas tetap tampil dengan progres 0.
+  }
+
+  double progressOf(dynamic courseId) {
+    final total = totalByCourse[courseId.toString()] ?? 0;
+    if (total == 0) return 0;
+    return (doneByCourse[courseId.toString()] ?? 0) / total;
+  }
+
   courses = [
     for (var i = 0; i < c.length; i++)
       Course(
         name: (c[i]['name'] ?? c[i]['code']).toString(),
         code: c[i]['code'].toString(),
         lecturer: (c[i]['lecturer'] ?? '-').toString(),
-        progress: 0, // TODO: hitung dari tabel progres
+        progress: progressOf(c[i]['id']),
         color: _palette[i % _palette.length],
         icon: _icons[i % _icons.length],
       ),
@@ -435,6 +479,7 @@ Future<void> refreshData() async {
             DateTime.now(),
       ),
   ];
+  dataVersion.value++;
 }
 
 /// Refresh yang tidak melempar error (dipakai di initState / pull-to-refresh).
@@ -903,9 +948,9 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
   @override
   Widget build(BuildContext context) {
     // Dibungkus agar semua tab ikut berubah saat bahasa diganti.
-    return ValueListenableBuilder<bool>(
-      valueListenable: appEnglish,
-      builder: (context, _, _) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([appEnglish, dataVersion]),
+      builder: (context, child) {
         final pages = [
           HomePage(
             email: widget.email,
@@ -1433,7 +1478,7 @@ class _CourseDetailPageState extends State<CourseDetailPage> {
     final rows = await supabase
         .from('rr_materials')
         .select(
-        'id, course_id, title, content, title_en, content_en, meeting_no, created_at, rr_learning_videos(title, youtube_url)')
+        'id, course_id, title, content, title_en, content_en, meeting_no, file_path, file_name, created_at, rr_learning_videos(title, youtube_url)')
         .eq('course_id', courseId)
         .order('meeting_no', ascending: true);
 
@@ -1450,7 +1495,11 @@ class _CourseDetailPageState extends State<CourseDetailPage> {
 
   @override
   Widget build(BuildContext context) {
-    final course = widget.course;
+    // Ambil versi terbaru (progres bisa berubah setelah materi ditandai selesai).
+    final course = courses.firstWhere(
+          (c) => c.code == widget.course.code,
+      orElse: () => widget.course,
+    );
 
     return Scaffold(
       appBar: AppBar(title: Text(tx('Detail Kelas'))),
@@ -1558,7 +1607,9 @@ class _CourseDetailPageState extends State<CourseDetailPage> {
                             builder: (_) =>
                                 MaterialDetailPage(material: material),
                           ),
-                        );
+                        ).then((_) {
+                          if (mounted) setState(() {});
+                        });
                       },
                     ),
                   );
@@ -1965,10 +2016,107 @@ class _CourseQuizPageState extends State<CourseQuizPage> {
 // MATERIAL DETAIL
 // =====================================================
 
-class MaterialDetailPage extends StatelessWidget {
+class MaterialDetailPage extends StatefulWidget {
   final MaterialItem material;
 
   const MaterialDetailPage({super.key, required this.material});
+
+  @override
+  State<MaterialDetailPage> createState() => _MaterialDetailPageState();
+}
+
+class _MaterialDetailPageState extends State<MaterialDetailPage> {
+  MaterialItem get material => widget.material;
+
+  bool done = false;
+  bool savingDone = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadDone();
+  }
+
+  Future<void> _loadDone() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      final r = await supabase
+          .from('rr_material_progress')
+          .select('material_id')
+          .eq('user_id', uid)
+          .eq('material_id', material.id)
+          .maybeSingle();
+      if (mounted) setState(() => done = r != null);
+    } catch (_) {}
+  }
+
+  Future<void> _toggleDone() async {
+    final user = supabase.auth.currentUser;
+    if (user == null) {
+      notifyUser(context, 'Silakan login terlebih dahulu.');
+      return;
+    }
+    if (savingDone) return;
+    setState(() => savingDone = true);
+    try {
+      if (done) {
+        await supabase
+            .from('rr_material_progress')
+            .delete()
+            .eq('user_id', user.id)
+            .eq('material_id', material.id);
+      } else {
+        await supabase.from('rr_material_progress').upsert(
+          {'user_id': user.id, 'material_id': material.id},
+          onConflict: 'user_id,material_id',
+        );
+      }
+      await safeRefreshData();
+      if (!mounted) return;
+      setState(() => done = !done);
+      notifyUser(
+        context,
+        done
+            ? 'Materi ditandai selesai untuk sesi ini.'
+            : t2('Tanda selesai dibatalkan.', 'Completion mark removed.'),
+      );
+    } on PostgrestException catch (e) {
+      if (mounted) notifyUser(context, 'Terjadi kesalahan: ${e.message}');
+    } catch (e) {
+      if (mounted) notifyUser(context, 'Terjadi kesalahan: $e');
+    } finally {
+      if (mounted) setState(() => savingDone = false);
+    }
+  }
+
+  Future<void> _downloadFile(BuildContext context) async {
+    final path = material.filePath?.trim() ?? '';
+    if (path.isEmpty) {
+      notifyUser(
+        context,
+        'File materi belum tersedia. Hubungkan materi ke Supabase Storage.',
+      );
+      return;
+    }
+    try {
+      final url =
+      await supabase.storage.from('materials').createSignedUrl(path, 300);
+      final opened = await launchUrl(
+        Uri.parse(url),
+        mode: LaunchMode.externalApplication,
+      );
+      if (!opened && context.mounted) {
+        notifyUser(context, 'File tidak dapat dibuka.');
+      }
+    } on StorageException catch (e) {
+      if (context.mounted) {
+        notifyUser(context, 'Terjadi kesalahan: ${e.message}');
+      }
+    } catch (e) {
+      if (context.mounted) notifyUser(context, 'Terjadi kesalahan: $e');
+    }
+  }
 
   Future<void> _openYoutube(BuildContext context) async {
     final link = material.youtubeUrl?.trim() ?? '';
@@ -2107,20 +2255,23 @@ class MaterialDetailPage extends StatelessWidget {
           ],
           const SizedBox(height: 24),
           FilledButton.icon(
-            onPressed: () => notifyUser(
-              context,
-              'File materi belum tersedia. Hubungkan materi ke Supabase Storage.',
-            ),
+            onPressed: () => _downloadFile(context),
             icon: const Icon(Icons.download_outlined),
-            label: Text(tx('Unduh materi')),
+            label: Text(
+              (material.fileName ?? '').trim().isEmpty
+                  ? tx('Unduh materi')
+                  : '${tx('Unduh materi')} • ${material.fileName}',
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
           OutlinedButton.icon(
-            onPressed: () => notifyUser(
-              context,
-              'Materi ditandai selesai untuk sesi ini.',
-            ),
-            icon: const Icon(Icons.check_circle_outline),
-            label: Text(tx('Tandai selesai')),
+            onPressed: savingDone ? null : _toggleDone,
+            icon: Icon(done ? Icons.check_circle : Icons.check_circle_outline,
+                color: done ? Colors.green : null),
+            label: Text(done
+                ? t2('Selesai ✓ (ketuk untuk batalkan)',
+                'Completed ✓ (tap to undo)')
+                : tx('Tandai selesai')),
           ),
         ],
       ),

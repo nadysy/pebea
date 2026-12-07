@@ -71,7 +71,7 @@ class _AttendancePageState extends State<AttendancePage> {
         context,
         t2('Kehadiran tercatat: $course ✅', 'Attendance recorded: $course ✅'),
       );
-      setState(() => history = _loadHistory());
+      setState(() { history = _loadHistory(); });
     } on PostgrestException catch (e) {
       if (mounted) notifyUser(context, 'Terjadi kesalahan: ${e.message}');
     } catch (e) {
@@ -165,7 +165,7 @@ class _AttendancePageState extends State<AttendancePage> {
           const SizedBox(height: 8),
           AsyncLoader<List<Map<String, dynamic>>>(
             future: history,
-            onRetry: () => setState(() => history = _loadHistory()),
+            onRetry: () => setState(() { history = _loadHistory(); }),
             builder: (rows) {
               if (rows.isEmpty) {
                 return Padding(
@@ -312,7 +312,7 @@ class _LecturerAttendancePageState extends State<LecturerAttendancePage> {
       .order('created_at', ascending: false)
       .limit(20));
 
-  void reload() => setState(() => f = _load());
+  void reload() => setState(() { f = _load(); });
 
   Future<void> openSession() async {
     setState(() => busy = true);
