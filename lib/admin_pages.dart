@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'attendance_pages.dart';
 import 'main.dart';
 
 // ---------------------------------------------------------------
@@ -288,6 +289,11 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
         title: Text(t2('Panel Admin', 'Admin Panel')),
         actions: [
           IconButton(
+              tooltip: tx('Forum Diskusi'),
+              onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const DiscussionPage())),
+              icon: const Icon(Icons.forum_outlined)),
+          IconButton(
               tooltip: tx('Tema tampilan'),
               onPressed: widget.onThemeChanged,
               icon: const Icon(Icons.dark_mode_outlined)),
@@ -309,11 +315,23 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
-              Text(t2('Halo, Admin 👋', 'Hello, Admin 👋'),
-                  style: const TextStyle(
-                      fontSize: 25, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 4),
-              Text(email, style: const TextStyle(color: Colors.grey)),
+              Row(children: [
+                const AvatarEditor(radius: 30, icon: Icons.admin_panel_settings),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(t2('Halo, Admin 👋', 'Hello, Admin 👋'),
+                          style: const TextStyle(
+                              fontSize: 25, fontWeight: FontWeight.bold)),
+                      Text(email,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: Colors.grey)),
+                    ],
+                  ),
+                ),
+              ]),
               const SizedBox(height: 20),
               GridView.count(
                 crossAxisCount: 4,
@@ -384,6 +402,17 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                   onTap: () => widget.onGo(3),
                 ),
               ),
+              Card(
+                child: ListTile(
+                  leading: const Icon(Icons.forum_outlined),
+                  title: Text(tx('Forum Diskusi')),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.push(context,
+                      MaterialPageRoute(builder: (_) => const DiscussionPage())),
+                ),
+              ),
+              const SizedBox(height: 20),
+              const BadgesPanel(forumOnly: true),
             ],
           ),
         ),
@@ -1277,6 +1306,373 @@ class _AdminSubmissionsPageState extends State<AdminSubmissionsPage> {
           );
         },
       ),
+    );
+  }
+}
+
+// ---------------------------------------------------------------
+// Foto profil (dipakai mahasiswa, dosen, admin)
+// ---------------------------------------------------------------
+
+String? myAvatarUrl() {
+  final u = supabase.auth.currentUser?.userMetadata?['avatar_url']?.toString();
+  return (u == null || u.isEmpty) ? null : u;
+}
+
+class AvatarEditor extends StatefulWidget {
+  final double radius;
+  final IconData icon;
+  final Color color;
+  final Color bg;
+  const AvatarEditor({
+    super.key,
+    this.radius = 48,
+    this.icon = Icons.person,
+    this.color = primaryColor,
+    this.bg = const Color(0xFFE9E5FF),
+  });
+
+  @override
+  State<AvatarEditor> createState() => _AvatarEditorState();
+}
+
+class _AvatarEditorState extends State<AvatarEditor> {
+  bool busy = false;
+
+  Future<void> _pick() async {
+    if (busy) return;
+    final user = supabase.auth.currentUser;
+    if (user == null) return;
+
+    try {
+      final files = await FilePicker.pickFiles(type: FileType.image);
+      if (files.isEmpty) return;
+      final f = files.first;
+      final bytes = await f.readAsBytes();
+
+      if (bytes.length > 2 * 1024 * 1024) {
+        if (mounted) {
+          notifyUser(context,
+              t2('Ukuran foto maksimal 2 MB.', 'Photo must be 2 MB or smaller.'));
+        }
+        return;
+      }
+
+      setState(() => busy = true);
+
+      var ext = f.name.contains('.') ? f.name.split('.').last.toLowerCase() : 'jpg';
+      if (ext == 'jpg') ext = 'jpeg';
+      final path = '${user.id}/avatar';
+
+      await supabase.storage.from('avatars').uploadBinary(
+        path,
+        bytes,
+        fileOptions: FileOptions(contentType: 'image/$ext', upsert: true),
+      );
+
+      final url = supabase.storage.from('avatars').getPublicUrl(path);
+      // ?v= supaya gambar lama tidak tertahan di cache
+      final busted = '$url?v=${DateTime.now().millisecondsSinceEpoch}';
+
+      await supabase.auth.updateUser(
+        UserAttributes(data: {'avatar_url': busted}),
+      );
+
+      if (!mounted) return;
+      setState(() {});
+      notifyUser(context, t2('Foto profil diperbarui.', 'Profile photo updated.'));
+    } on StorageException catch (e) {
+      if (mounted) notifyUser(context, 'Terjadi kesalahan: ${e.message}');
+    } on AuthException catch (e) {
+      if (mounted) notifyUser(context, 'Terjadi kesalahan: ${e.message}');
+    } catch (e) {
+      if (mounted) notifyUser(context, 'Gagal memilih file: $e');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final url = myAvatarUrl();
+    return Stack(
+      children: [
+        CircleAvatar(
+          radius: widget.radius,
+          backgroundColor: widget.bg,
+          backgroundImage: url == null ? null : NetworkImage(url),
+          child: url == null
+              ? Icon(widget.icon, size: widget.radius * 1.1, color: widget.color)
+              : null,
+        ),
+        Positioned(
+          right: 0,
+          bottom: 0,
+          child: Material(
+            color: widget.color,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: _pick,
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: busy
+                    ? const SizedBox(
+                  height: 16,
+                  width: 16,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: Colors.white),
+                )
+                    : const Icon(Icons.camera_alt, size: 16, color: Colors.white),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ---------------------------------------------------------------
+// Lencana di profil
+// ---------------------------------------------------------------
+
+class BadgesPanel extends StatefulWidget {
+  /// true = hanya lencana forum (untuk dosen / admin).
+  final bool forumOnly;
+  const BadgesPanel({super.key, this.forumOnly = false});
+
+  @override
+  State<BadgesPanel> createState() => _BadgesPanelState();
+}
+
+class _BadgesPanelState extends State<BadgesPanel> {
+  int submissions = 0;
+  int attendance = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!widget.forumOnly) {
+      _loadStats();
+      dataVersion.addListener(_loadStats);
+    }
+  }
+
+  @override
+  void dispose() {
+    dataVersion.removeListener(_loadStats);
+    super.dispose();
+  }
+
+  Future<void> _loadStats() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      final s = await supabase
+          .from('rr_submissions')
+          .select('id')
+          .eq('user_id', uid)
+          .count(CountOption.exact);
+      submissions = s.count;
+    } catch (_) {}
+    try {
+      attendance = rowsOf(await supabase.rpc('rr_my_attendance')).length;
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  List<AppBadge> _badges() {
+    final uid = myUid();
+    final average = courses.isEmpty
+        ? 0.0
+        : courses.fold<double>(0, (s, c) => s + c.progress) / courses.length;
+
+    final myPosts = discussionPosts.where((p) => p.authorId == uid).length;
+    final myReplies = discussionPosts.fold<int>(
+        0, (n, p) => n + p.replies.where((r) => r.authorId == uid).length);
+    final likesGot = discussionPosts.fold<int>(
+        0,
+            (n, p) =>
+        n +
+            (p.authorId == uid ? p.likedBy.where((x) => x != uid).length : 0) +
+            p.replies
+                .where((r) => r.authorId == uid)
+                .fold<int>(0, (m, r) => m + r.likedBy.where((x) => x != uid).length));
+    final bestAnswers = discussionPosts
+        .where((p) =>
+    p.bestReplyId != null &&
+        p.replies.any((r) => r.id == p.bestReplyId && r.authorId == uid))
+        .length;
+    final anyDone = courses.any((c) => c.progress > 0);
+    final fullCourse = courses.any((c) => c.progress >= 1);
+
+    String p(int v, int goal) => '${v > goal ? goal : v}/$goal';
+
+    final all = [
+      AppBadge(
+          title: 'Langkah Pertama', titleEn: 'First Step',
+          desc: 'Tandai satu materi sebagai selesai.',
+          descEn: 'Mark one material as completed.',
+          icon: Icons.flag_rounded, color: const Color(0xFF159B8A),
+          unlocked: anyDone, progress: anyDone ? '1/1' : '0/1'),
+      AppBadge(
+          title: 'Rajin Membaca', titleEn: 'Avid Reader',
+          desc: 'Capai rata-rata progres kelas 50%.',
+          descEn: 'Reach 50% average class progress.',
+          icon: Icons.auto_stories_rounded, color: const Color(0xFF6657C8),
+          unlocked: average >= 0.5,
+          progress: '${(average * 100).round().clamp(0, 50)}/50%'),
+      AppBadge(
+          title: 'Tuntas!', titleEn: 'Course Complete',
+          desc: 'Selesaikan semua materi di satu kelas.',
+          descEn: 'Finish every material in one class.',
+          icon: Icons.emoji_events_rounded, color: const Color(0xFFE89A43),
+          unlocked: fullCourse, progress: fullCourse ? '1/1' : '0/1'),
+      AppBadge(
+          title: 'Pengumpul Tugas', titleEn: 'Task Submitter',
+          desc: 'Kumpulkan tugas pertamamu.',
+          descEn: 'Submit your first assignment.',
+          icon: Icons.assignment_turned_in_rounded, color: const Color(0xFFD76A92),
+          unlocked: submissions >= 1, progress: p(submissions, 1)),
+      AppBadge(
+          title: 'Disiplin', titleEn: 'Disciplined',
+          desc: 'Kumpulkan 3 tugas.', descEn: 'Submit 3 assignments.',
+          icon: Icons.workspace_premium_rounded, color: const Color(0xFFB8860B),
+          unlocked: submissions >= 3, progress: p(submissions, 3)),
+      AppBadge(
+          title: 'Hadir Terus', titleEn: 'Always Present',
+          desc: 'Absen QR sebanyak 5 kali.', descEn: 'Check in via QR 5 times.',
+          icon: Icons.qr_code_scanner_rounded, color: const Color(0xFF2E86DE),
+          unlocked: attendance >= 5, progress: p(attendance, 5)),
+      // ---- lencana forum (indeks 6..9) ----
+      AppBadge(
+          title: 'Suara Kelas', titleEn: 'Class Voice',
+          desc: 'Buat diskusi pertamamu di forum.',
+          descEn: 'Start your first forum discussion.',
+          icon: Icons.record_voice_over_rounded, color: const Color(0xFF8E44AD),
+          unlocked: myPosts >= 1, progress: p(myPosts, 1)),
+      AppBadge(
+          title: 'Penolong', titleEn: 'Helper',
+          desc: 'Beri 3 balasan di forum diskusi.',
+          descEn: 'Post 3 replies in the forum.',
+          icon: Icons.volunteer_activism_rounded, color: const Color(0xFF27AE60),
+          unlocked: myReplies >= 3, progress: p(myReplies, 3)),
+      AppBadge(
+          title: 'Populer', titleEn: 'Popular',
+          desc: 'Dapatkan 5 suka dari temanmu.',
+          descEn: 'Receive 5 likes from classmates.',
+          icon: Icons.favorite_rounded, color: const Color(0xFFE74C3C),
+          unlocked: likesGot >= 5, progress: p(likesGot, 5)),
+      AppBadge(
+          title: 'Pemecah Masalah', titleEn: 'Problem Solver',
+          desc: 'Balasanmu dipilih sebagai jawaban terbaik.',
+          descEn: 'Have a reply picked as the best answer.',
+          icon: Icons.lightbulb_rounded, color: const Color(0xFFF1C40F),
+          unlocked: bestAnswers >= 1, progress: p(bestAnswers, 1)),
+    ];
+    return widget.forumOnly ? all.sublist(6) : all;
+  }
+
+  void _show(AppBadge b) {
+    showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        icon: CircleAvatar(
+          radius: 32,
+          backgroundColor:
+          b.unlocked ? b.color.withValues(alpha: 0.15) : Colors.grey.shade200,
+          child: Icon(b.unlocked ? b.icon : Icons.lock_outline,
+              size: 34, color: b.unlocked ? b.color : Colors.grey),
+        ),
+        title: Text(t2(b.title, b.titleEn), textAlign: TextAlign.center),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(t2(b.desc, b.descEn), textAlign: TextAlign.center),
+          const SizedBox(height: 12),
+          Chip(
+            label: Text(b.unlocked
+                ? t2('Terbuka ✓', 'Unlocked ✓')
+                : '${t2('Progres', 'Progress')}: ${b.progress}'),
+          ),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d), child: Text(tx('Tutup'))),
+        ],
+      ),
+    );
+  }
+
+  Widget _tile(AppBadge b) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _show(b),
+        child: Padding(
+          padding: const EdgeInsets.all(8),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                height: 50,
+                width: 50,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: b.unlocked ? b.color : Colors.grey.shade200,
+                ),
+                child: Icon(b.unlocked ? b.icon : Icons.lock_outline,
+                    size: 26, color: b.unlocked ? Colors.white : Colors.grey),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                t2(b.title, b.titleEn),
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([appEnglish, dataVersion, discussionVersion]),
+      builder: (context, _) {
+        final badges = _badges();
+        final unlocked = badges.where((b) => b.unlocked).length;
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(t2('Lencana', 'Badges'),
+                    style: const TextStyle(
+                        fontSize: 19, fontWeight: FontWeight.bold)),
+                Chip(
+                  avatar: const Icon(Icons.military_tech, size: 18),
+                  label: Text('$unlocked/${badges.length}'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            GridView.count(
+              crossAxisCount: 4,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 0.85,
+              children: [for (final b in badges) _tile(b)],
+            ),
+          ],
+        );
+      },
     );
   }
 }

@@ -36,6 +36,10 @@ final ValueNotifier<bool> appEnglish = ValueNotifier<bool>(true);
 /// supaya halaman yang menampilkan progres ikut diperbarui.
 final ValueNotifier<int> dataVersion = ValueNotifier<int>(0);
 
+/// Naik setiap kali isi forum diskusi berubah (untuk memperbarui lencana).
+final ValueNotifier<int> discussionVersion = ValueNotifier<int>(0);
+void bumpDiscussion() => discussionVersion.value++;
+
 /// Pilih teks dari database sesuai bahasa aktif.
 /// Bila versi Inggris kosong, pakai teks Indonesia.
 String pickLang(String id, String? en) =>
@@ -500,6 +504,7 @@ Future<String> fetchMyRole() async {
   return ((row?['role'] as String?) ?? 'mahasiswa').toLowerCase();
 }
 
+/// Tiap peran punya shell sendiri: admin, dosen, dan mahasiswa terpisah.
 Widget homeForRole(String role, String email, VoidCallback onTheme) {
   if (role == 'admin') return AdminShell(onThemeChanged: onTheme);
   if (role == 'dosen') return LecturerShell(onThemeChanged: onTheme);
@@ -2437,6 +2442,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       if (!mounted) return;
 
       setState(() => selectedFile = null);
+      dataVersion.value++; // perbarui lencana "Pengumpul Tugas"
       notifyUser(context, 'Tugas berhasil dikumpulkan.');
     } on StorageException catch (e) {
       if (mounted) {
@@ -2537,11 +2543,236 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
 }
 
 // =====================================================
-// PROGRESS
+// PROGRESS + LENCANA (badge)
 // =====================================================
 
-class ProgressPage extends StatelessWidget {
+class AppBadge {
+  final String title;
+  final String titleEn;
+  final String desc;
+  final String descEn;
+  final IconData icon;
+  final Color color;
+  final bool unlocked;
+  final String progress; // mis. "2/5"
+
+  const AppBadge({
+    required this.title,
+    required this.titleEn,
+    required this.desc,
+    required this.descEn,
+    required this.icon,
+    required this.color,
+    required this.unlocked,
+    required this.progress,
+  });
+}
+
+class ProgressPage extends StatefulWidget {
   const ProgressPage({super.key});
+
+  @override
+  State<ProgressPage> createState() => _ProgressPageState();
+}
+
+class _ProgressPageState extends State<ProgressPage> {
+  int submissions = 0;
+  int attendance = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadStats();
+    dataVersion.addListener(_loadStats);
+    discussionVersion.addListener(_onDiscussion);
+  }
+
+  @override
+  void dispose() {
+    dataVersion.removeListener(_loadStats);
+    discussionVersion.removeListener(_onDiscussion);
+    super.dispose();
+  }
+
+  void _onDiscussion() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _loadStats() async {
+    final uid = supabase.auth.currentUser?.id;
+    if (uid == null) return;
+    try {
+      final s = await supabase
+          .from('rr_submissions')
+          .select('id')
+          .eq('user_id', uid)
+          .count(CountOption.exact);
+      submissions = s.count;
+    } catch (_) {}
+    try {
+      attendance = rowsOf(await supabase.rpc('rr_my_attendance')).length;
+    } catch (_) {}
+    if (mounted) setState(() {});
+  }
+
+  List<AppBadge> _badges(double average) {
+    final uid = myUid();
+    final myPosts = discussionPosts.where((p) => p.authorId == uid).length;
+    final myReplies = discussionPosts.fold<int>(
+        0, (n, p) => n + p.replies.where((r) => r.authorId == uid).length);
+    final likesGot = discussionPosts.fold<int>(
+        0,
+            (n, p) =>
+        n +
+            (p.authorId == uid ? p.likedBy.where((x) => x != uid).length : 0) +
+            p.replies
+                .where((r) => r.authorId == uid)
+                .fold<int>(0, (m, r) => m + r.likedBy.where((x) => x != uid).length));
+    final bestAnswers = discussionPosts
+        .where((p) =>
+    p.bestReplyId != null &&
+        p.replies.any((r) => r.id == p.bestReplyId && r.authorId == uid))
+        .length;
+    final anyDone = courses.any((c) => c.progress > 0);
+    final fullCourse = courses.any((c) => c.progress >= 1);
+
+    String p(int v, int goal) => '${v > goal ? goal : v}/$goal';
+
+    return [
+      AppBadge(
+        title: 'Langkah Pertama',
+        titleEn: 'First Step',
+        desc: 'Tandai satu materi sebagai selesai.',
+        descEn: 'Mark one material as completed.',
+        icon: Icons.flag_rounded,
+        color: const Color(0xFF159B8A),
+        unlocked: anyDone,
+        progress: anyDone ? '1/1' : '0/1',
+      ),
+      AppBadge(
+        title: 'Rajin Membaca',
+        titleEn: 'Avid Reader',
+        desc: 'Capai rata-rata progres kelas 50%.',
+        descEn: 'Reach 50% average class progress.',
+        icon: Icons.auto_stories_rounded,
+        color: const Color(0xFF6657C8),
+        unlocked: average >= 0.5,
+        progress: '${(average * 100).round().clamp(0, 50)}/50%',
+      ),
+      AppBadge(
+        title: 'Tuntas!',
+        titleEn: 'Course Complete',
+        desc: 'Selesaikan semua materi di satu kelas.',
+        descEn: 'Finish every material in one class.',
+        icon: Icons.emoji_events_rounded,
+        color: const Color(0xFFE89A43),
+        unlocked: fullCourse,
+        progress: fullCourse ? '1/1' : '0/1',
+      ),
+      AppBadge(
+        title: 'Pengumpul Tugas',
+        titleEn: 'Task Submitter',
+        desc: 'Kumpulkan tugas pertamamu.',
+        descEn: 'Submit your first assignment.',
+        icon: Icons.assignment_turned_in_rounded,
+        color: const Color(0xFFD76A92),
+        unlocked: submissions >= 1,
+        progress: p(submissions, 1),
+      ),
+      AppBadge(
+        title: 'Disiplin',
+        titleEn: 'Disciplined',
+        desc: 'Kumpulkan 3 tugas.',
+        descEn: 'Submit 3 assignments.',
+        icon: Icons.workspace_premium_rounded,
+        color: const Color(0xFFB8860B),
+        unlocked: submissions >= 3,
+        progress: p(submissions, 3),
+      ),
+      AppBadge(
+        title: 'Hadir Terus',
+        titleEn: 'Always Present',
+        desc: 'Absen QR sebanyak 5 kali.',
+        descEn: 'Check in via QR 5 times.',
+        icon: Icons.qr_code_scanner_rounded,
+        color: const Color(0xFF2E86DE),
+        unlocked: attendance >= 5,
+        progress: p(attendance, 5),
+      ),
+      AppBadge(
+        title: 'Suara Kelas',
+        titleEn: 'Class Voice',
+        desc: 'Buat diskusi pertamamu di forum.',
+        descEn: 'Start your first forum discussion.',
+        icon: Icons.record_voice_over_rounded,
+        color: const Color(0xFF8E44AD),
+        unlocked: myPosts >= 1,
+        progress: p(myPosts, 1),
+      ),
+      AppBadge(
+        title: 'Penolong',
+        titleEn: 'Helper',
+        desc: 'Beri 3 balasan di forum diskusi.',
+        descEn: 'Post 3 replies in the forum.',
+        icon: Icons.volunteer_activism_rounded,
+        color: const Color(0xFF27AE60),
+        unlocked: myReplies >= 3,
+        progress: p(myReplies, 3),
+      ),
+      AppBadge(
+        title: 'Populer',
+        titleEn: 'Popular',
+        desc: 'Dapatkan 5 suka dari temanmu.',
+        descEn: 'Receive 5 likes from classmates.',
+        icon: Icons.favorite_rounded,
+        color: const Color(0xFFE74C3C),
+        unlocked: likesGot >= 5,
+        progress: p(likesGot, 5),
+      ),
+      AppBadge(
+        title: 'Pemecah Masalah',
+        titleEn: 'Problem Solver',
+        desc: 'Balasanmu dipilih sebagai jawaban terbaik.',
+        descEn: 'Have a reply picked as the best answer.',
+        icon: Icons.lightbulb_rounded,
+        color: const Color(0xFFF1C40F),
+        unlocked: bestAnswers >= 1,
+        progress: p(bestAnswers, 1),
+      ),
+    ];
+  }
+
+  void _showBadge(AppBadge b) {
+    showDialog<void>(
+      context: context,
+      builder: (d) => AlertDialog(
+        icon: CircleAvatar(
+          radius: 32,
+          backgroundColor:
+          b.unlocked ? b.color.withValues(alpha: 0.15) : Colors.grey.shade200,
+          child: Icon(b.unlocked ? b.icon : Icons.lock_outline,
+              size: 34, color: b.unlocked ? b.color : Colors.grey),
+        ),
+        title: Text(t2(b.title, b.titleEn), textAlign: TextAlign.center),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(t2(b.desc, b.descEn), textAlign: TextAlign.center),
+            const SizedBox(height: 12),
+            Chip(
+              label: Text(b.unlocked
+                  ? t2('Terbuka ✓', 'Unlocked ✓')
+                  : '${t2('Progres', 'Progress')}: ${b.progress}'),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d), child: Text(tx('Tutup'))),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2549,120 +2780,205 @@ class ProgressPage extends StatelessWidget {
         ? 0.0
         : courses.fold<double>(0, (sum, c) => sum + c.progress) /
         courses.length;
+    final badges = _badges(average);
+    final unlockedCount = badges.where((b) => b.unlocked).length;
 
     return Scaffold(
       appBar: AppBar(title: Text(tx('Progres Belajar'))),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          pageTitle(
-            'Perjalanan belajarmu',
-            subtitle: 'Pantau progres pembelajaran dari setiap kelas.',
-          ),
-          const SizedBox(height: 22),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                children: [
-                  SizedBox(
-                    height: 145,
-                    width: 145,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        CircularProgressIndicator(
-                          value: average,
-                          strokeWidth: 12,
-                          backgroundColor: primaryColor.withValues(alpha: 0.12),
-                        ),
-                        Center(
-                          child: Text(
-                            '${(average * 100).round()}%',
-                            style: const TextStyle(
-                              fontSize: 30,
-                              fontWeight: FontWeight.bold,
+      body: RefreshIndicator(
+        onRefresh: () async {
+          await safeRefreshData();
+          await _loadStats();
+        },
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            pageTitle(
+              'Perjalanan belajarmu',
+              subtitle: 'Pantau progres pembelajaran dari setiap kelas.',
+            ),
+            const SizedBox(height: 22),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  children: [
+                    SizedBox(
+                      height: 145,
+                      width: 145,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          CircularProgressIndicator(
+                            value: average,
+                            strokeWidth: 12,
+                            backgroundColor:
+                            primaryColor.withValues(alpha: 0.12),
+                          ),
+                          Center(
+                            child: Text(
+                              '${(average * 100).round()}%',
+                              style: const TextStyle(
+                                fontSize: 30,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 18),
-                  Text(
-                    tx('Rata-rata progres kelas'),
-                    style: const TextStyle(fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    tx('Terus konsisten menyelesaikan materi dan tugas.'),
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.grey),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: 24),
-          Text(
-            tx('Progres per kelas'),
-            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          ...courses.map(
-                (course) => Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
+                    const SizedBox(height: 18),
                     Text(
-                      tx(course.name),
+                      tx('Rata-rata progres kelas'),
                       style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    const SizedBox(height: 12),
-                    LinearProgressIndicator(
-                      value: course.progress,
-                      color: course.color,
-                      minHeight: 9,
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 6),
                     Text(
-                        '${(course.progress * 100).round()}% ${tx('selesai')}'),
+                      tx('Terus konsisten menyelesaikan materi dan tugas.'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.grey),
+                    ),
                   ],
                 ),
               ),
             ),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            tx('Pencapaian'),
-            style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 12),
-          Card(
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Color(0xFFFFE5A8),
-                child: Icon(Icons.local_fire_department, color: Colors.orange),
-              ),
-              title: Text(tx('Mulai belajar')),
-              subtitle: Text(tx('Langkah pertama menuju pencapaian akademik.')),
+            const SizedBox(height: 24),
+            Text(
+              tx('Progres per kelas'),
+              style: const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
             ),
-          ),
-          Card(
-            child: ListTile(
-              leading: const CircleAvatar(
-                backgroundColor: Color(0xFFDDF4E8),
-                child: Icon(Icons.flag_outlined, color: Colors.green),
+            const SizedBox(height: 12),
+            if (courses.isEmpty) Text(tx('Belum ada kelas.')),
+            ...courses.map(
+                  (course) => Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        tx(course.name),
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 12),
+                      LinearProgressIndicator(
+                        value: course.progress,
+                        color: course.color,
+                        minHeight: 9,
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                          '${(course.progress * 100).round()}% ${tx('selesai')}'),
+                    ],
+                  ),
+                ),
               ),
-              title: Text(tx('Terus berkembang')),
-              subtitle:
-              Text(tx('Selesaikan materi untuk membuka pencapaian lain.')),
             ),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  t2('Lencana', 'Badges'),
+                  style:
+                  const TextStyle(fontSize: 19, fontWeight: FontWeight.bold),
+                ),
+                Chip(
+                  avatar: const Icon(Icons.military_tech, size: 18),
+                  label: Text('$unlockedCount/${badges.length}'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              t2('Ketuk lencana untuk melihat cara membukanya.',
+                  'Tap a badge to see how to unlock it.'),
+              style: const TextStyle(color: Colors.grey, fontSize: 12),
+            ),
+            const SizedBox(height: 12),
+            GridView.count(
+              crossAxisCount: 5,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 0.82,
+              children: [for (final b in badges) _badgeTile(b)],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _badgeTile(AppBadge b) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _showBadge(b),
+        child: Padding(
+          padding: const EdgeInsets.all(10),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Stack(
+                alignment: Alignment.center,
+                children: [
+                  Container(
+                    height: 54,
+                    width: 54,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: b.unlocked
+                          ? LinearGradient(colors: [
+                        b.color.withValues(alpha: 0.85),
+                        b.color,
+                      ])
+                          : null,
+                      color: b.unlocked ? null : Colors.grey.shade200,
+                    ),
+                    child: Icon(b.icon,
+                        size: 28,
+                        color: b.unlocked ? Colors.white : Colors.grey),
+                  ),
+                  if (!b.unlocked)
+                    const Positioned(
+                      right: 0,
+                      bottom: 0,
+                      child: CircleAvatar(
+                        radius: 10,
+                        backgroundColor: Colors.white,
+                        child: Icon(Icons.lock, size: 12, color: Colors.grey),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                t2(b.title, b.titleEn),
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: b.unlocked ? null : Colors.grey,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                b.unlocked ? '✓' : b.progress,
+                style: TextStyle(
+                  fontSize: 11,
+                  color: b.unlocked ? b.color : Colors.grey,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
@@ -2771,11 +3087,7 @@ class _ProfilePageState extends State<ProfilePage> {
         padding: const EdgeInsets.all(20),
         children: [
           const SizedBox(height: 12),
-          const CircleAvatar(
-            radius: 48,
-            backgroundColor: Color(0xFFE9E5FF),
-            child: Icon(Icons.person_rounded, size: 58, color: primaryColor),
-          ),
+          const Center(child: AvatarEditor(radius: 48)),
           const SizedBox(height: 16),
           Text(
             nameController.text.isEmpty
@@ -2857,6 +3169,8 @@ class _ProfilePageState extends State<ProfilePage> {
               ),
             ),
           ),
+          const SizedBox(height: 20),
+          const BadgesPanel(),
           const SizedBox(height: 20),
           OutlinedButton.icon(
             onPressed: () async {
@@ -2995,33 +3309,172 @@ class _SettingsPageState extends State<SettingsPage> {
 }
 
 // =====================================================
-// DISCUSSION
+// DISCUSSION (forum)
 // =====================================================
 // (Halaman absensi ada di attendance_pages.dart)
 
-class DiscussionPost {
+String myDisplayName() =>
+    supabase.auth.currentUser?.userMetadata?['full_name']?.toString() ??
+        supabase.auth.currentUser?.email?.split('@').first ??
+        'Mahasiswa';
+
+String myUid() => supabase.auth.currentUser?.id ?? 'guest';
+
+/// Peran akun yang sedang login (diisi saat forum dibuka).
+String _myRoleCache = 'mahasiswa';
+
+/// Dosen & admin = moderator forum (sematkan, hapus, tandai jawaban terbaik).
+bool get isForumStaff => _myRoleCache == 'dosen' || _myRoleCache == 'admin';
+
+String timeAgo(DateTime d) {
+  final diff = DateTime.now().difference(d);
+  if (diff.inMinutes < 1) return t2('baru saja', 'just now');
+  if (diff.inMinutes < 60) {
+    return t2('${diff.inMinutes} mnt lalu', '${diff.inMinutes}m ago');
+  }
+  if (diff.inHours < 24) {
+    return t2('${diff.inHours} jam lalu', '${diff.inHours}h ago');
+  }
+  if (diff.inDays < 7) {
+    return t2('${diff.inDays} hari lalu', '${diff.inDays}d ago');
+  }
+  return dateText(d);
+}
+
+/// Label + warna peran penulis. Mahasiswa tidak diberi label.
+({String label, Color color})? roleTag(String role) {
+  switch (role) {
+    case 'dosen':
+      return (label: t2('Dosen', 'Lecturer'), color: const Color(0xFF159B8A));
+    case 'admin':
+      return (label: 'Admin', color: const Color(0xFFE67E22));
+  }
+  return null;
+}
+
+class DiscussionCategory {
+  final String id;
+  final String idLabel;
+  final String en;
+  final IconData icon;
+  final Color color;
+  const DiscussionCategory(this.id, this.idLabel, this.en, this.icon, this.color);
+  String get label => t2(idLabel, en);
+}
+
+const discussionCategories = <DiscussionCategory>[
+  DiscussionCategory('question', 'Pertanyaan', 'Question',
+      Icons.help_outline_rounded, Color(0xFFE89A43)),
+  DiscussionCategory(
+      'info', 'Info', 'Info', Icons.campaign_outlined, Color(0xFF2E86DE)),
+  DiscussionCategory('discussion', 'Diskusi', 'Discussion',
+      Icons.forum_outlined, Color(0xFF6657C8)),
+];
+
+DiscussionCategory categoryOf(String id) => discussionCategories
+    .firstWhere((c) => c.id == id, orElse: () => discussionCategories.last);
+
+class DiscussionReply {
+  final String id;
+  final String authorId;
   final String author;
+  final String role;
   final String message;
   final DateTime createdAt;
-  int likes;
-  final List<String> replies;
+  final Set<String> likedBy;
 
-  DiscussionPost({
+  DiscussionReply({
+    required this.id,
+    required this.authorId,
     required this.author,
+    required this.role,
     required this.message,
     required this.createdAt,
-    this.likes = 0,
-    List<String>? replies,
-  }) : replies = replies ?? [];
+    Set<String>? likedBy,
+  }) : likedBy = likedBy ?? <String>{};
+}
+
+class DiscussionPost {
+  final String id;
+  final String authorId;
+  final String author;
+  final String role;
+  final String message;
+  final String category;
+  final String? courseName;
+  final DateTime createdAt;
+  bool pinned;
+  String? bestReplyId;
+  final Set<String> likedBy;
+  final List<DiscussionReply> replies;
+
+  DiscussionPost({
+    required this.id,
+    required this.authorId,
+    required this.author,
+    required this.role,
+    required this.message,
+    required this.category,
+    required this.createdAt,
+    this.courseName,
+    this.pinned = false,
+    this.bestReplyId,
+    Set<String>? likedBy,
+    List<DiscussionReply>? replies,
+  })  : likedBy = likedBy ?? <String>{},
+        replies = replies ?? [];
+
+  bool get solved => bestReplyId != null;
+  bool get isQuestion => category == 'question';
+  int get score => likedBy.length + replies.length;
 }
 
 final List<DiscussionPost> discussionPosts = [
   DiscussionPost(
+    id: 'seed-1',
+    authorId: 'system',
     author: 'Admin Kelas',
-    message: 'Selamat datang di forum diskusi RuangRakit!',
-    createdAt: DateTime.now(),
-    likes: 2,
-    replies: ['Terima kasih!'],
+    role: 'admin',
+    message:
+    'Selamat datang di forum diskusi RuangRakit! Tanyakan materi, bagikan tips, dan saling bantu ya. Jaga etika berdiskusi 🙌',
+    category: 'info',
+    createdAt: DateTime.now().subtract(const Duration(days: 1)),
+    pinned: true,
+    likedBy: {'a', 'b'},
+    replies: [
+      DiscussionReply(
+        id: 'seed-1-r1',
+        authorId: 'seed',
+        author: 'Rani',
+        role: 'mahasiswa',
+        message: 'Terima kasih! 🙏',
+        createdAt: DateTime.now().subtract(const Duration(hours: 20)),
+      ),
+    ],
+  ),
+  DiscussionPost(
+    id: 'seed-2',
+    authorId: 'seed',
+    author: 'Rani',
+    role: 'mahasiswa',
+    message:
+    'Apa bedanya StatelessWidget dan StatefulWidget di Flutter? Kapan sebaiknya dipakai?',
+    category: 'question',
+    createdAt: DateTime.now().subtract(const Duration(hours: 6)),
+    likedBy: {'a'},
+    bestReplyId: 'seed-2-r1',
+    replies: [
+      DiscussionReply(
+        id: 'seed-2-r1',
+        authorId: 'seed-lecturer',
+        author: 'Dosen Pengampu',
+        role: 'dosen',
+        message:
+        'StatelessWidget tidak punya state yang berubah; StatefulWidget menyimpan state dan bisa membangun ulang tampilan lewat setState. Pakai Stateful hanya bila tampilan perlu berubah saat data berubah.',
+        createdAt: DateTime.now().subtract(const Duration(hours: 5)),
+        likedBy: {'a', 'b'},
+      ),
+    ],
   ),
 ];
 
@@ -3033,179 +3486,768 @@ class DiscussionPage extends StatefulWidget {
 }
 
 class _DiscussionPageState extends State<DiscussionPage> {
-  final composerController = TextEditingController();
+  String filter = 'all'; // all | question | info | discussion | unanswered | mine
+  bool popular = false;
+  String query = '';
 
   @override
-  void dispose() {
-    composerController.dispose();
-    super.dispose();
+  void initState() {
+    super.initState();
+    fetchMyRole().then((r) {
+      _myRoleCache = r;
+      if (mounted) setState(() {});
+    }).catchError((_) {});
   }
 
-  void addPost() {
-    final message = composerController.text.trim();
-
-    if (message.isEmpty) {
-      notifyUser(context, 'Tulis pesan terlebih dahulu.');
-      return;
-    }
-
-    setState(() {
-      discussionPosts.insert(
-        0,
-        DiscussionPost(
-          author: supabase.auth.currentUser?.userMetadata?['full_name']
-              ?.toString() ??
-              supabase.auth.currentUser?.email?.split('@').first ??
-              'Mahasiswa',
-          message: message,
-          createdAt: DateTime.now(),
-        ),
-      );
-      composerController.clear();
+  List<DiscussionPost> get _visible {
+    final uid = myUid();
+    final list = discussionPosts.where((p) {
+      if (filter == 'mine' && p.authorId != uid) return false;
+      if (filter == 'unanswered' && !(p.isQuestion && !p.solved)) return false;
+      if (filter != 'all' &&
+          filter != 'mine' &&
+          filter != 'unanswered' &&
+          p.category != filter) {
+        return false;
+      }
+      if (query.isNotEmpty) {
+        final s = '${p.message} ${p.author} ${p.courseName ?? ''}'.toLowerCase();
+        if (!s.contains(query)) return false;
+      }
+      return true;
+    }).toList();
+    list.sort((a, b) {
+      if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
+      if (popular) {
+        final byScore = b.score.compareTo(a.score);
+        if (byScore != 0) return byScore;
+      }
+      return b.createdAt.compareTo(a.createdAt);
     });
-
-    notifyUser(context, 'Diskusi ditambahkan di sesi ini.');
+    return list;
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: Text(tx('Forum Diskusi'))),
-      body: Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: Row(
+  void _changed() {
+    if (mounted) setState(() {});
+    bumpDiscussion();
+  }
+
+  Future<void> _compose() async {
+    String cat = 'discussion';
+    String? course;
+    final ctrl = TextEditingController();
+    // Kategori "Info" hanya untuk dosen/admin.
+    final cats = discussionCategories
+        .where((k) => k.id != 'info' || isForumStaff)
+        .toList();
+
+    final ok = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (c) => StatefulBuilder(
+        builder: (c, set) => Padding(
+          padding: EdgeInsets.fromLTRB(
+              20, 0, 20, MediaQuery.of(c).viewInsets.bottom + 20),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Expanded(
-                  child: TextField(
-                    controller: composerController,
-                    minLines: 1,
-                    maxLines: 4,
-                    decoration: InputDecoration(
-                      hintText: tx('Tulis pertanyaan atau pendapat...'),
-                    ),
+                Text(t2('Buat diskusi baru', 'Start a new discussion'),
+                    style: const TextStyle(
+                        fontSize: 19, fontWeight: FontWeight.bold)),
+                const SizedBox(height: 14),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final k in cats)
+                      ChoiceChip(
+                        avatar: Icon(k.icon, size: 16, color: k.color),
+                        label: Text(k.label),
+                        selected: cat == k.id,
+                        onSelected: (_) => set(() => cat = k.id),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String?>(
+                  initialValue: course,
+                  isExpanded: true,
+                  decoration: InputDecoration(
+                    labelText: t2('Kelas (opsional)', 'Class (optional)'),
+                    prefixIcon: const Icon(Icons.menu_book_outlined),
+                  ),
+                  items: [
+                    DropdownMenuItem<String?>(
+                        value: null, child: Text(t2('Umum', 'General'))),
+                    for (final k in courses)
+                      DropdownMenuItem<String?>(
+                        value: k.name,
+                        child: Text(k.name, overflow: TextOverflow.ellipsis),
+                      ),
+                  ],
+                  onChanged: (v) => set(() => course = v),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: ctrl,
+                  minLines: 3,
+                  maxLines: 6,
+                  maxLength: 500,
+                  autofocus: true,
+                  decoration: InputDecoration(
+                    hintText: tx('Tulis pertanyaan atau pendapat...'),
                   ),
                 ),
-                const SizedBox(width: 8),
-                IconButton.filled(
-                  onPressed: addPost,
-                  icon: const Icon(Icons.send_rounded),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    onPressed: () => Navigator.pop(c, true),
+                    icon: const Icon(Icons.send_rounded),
+                    label: Text(t2('Posting', 'Post')),
+                  ),
                 ),
               ],
             ),
           ),
-          const Divider(height: 1),
-          Expanded(
-            child: ListView.builder(
-              padding: const EdgeInsets.all(16),
-              itemCount: discussionPosts.length,
-              itemBuilder: (context, index) {
-                final post = discussionPosts[index];
+        ),
+      ),
+    );
 
-                return Card(
-                  margin: const EdgeInsets.only(bottom: 14),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
+    final text = ctrl.text.trim();
+    if (ok != true || !mounted) return;
+    if (text.isEmpty) {
+      notifyUser(context, 'Tulis pesan terlebih dahulu.');
+      return;
+    }
+
+    discussionPosts.insert(
+      0,
+      DiscussionPost(
+        id: DateTime.now().microsecondsSinceEpoch.toString(),
+        authorId: myUid(),
+        author: myDisplayName(),
+        role: _myRoleCache,
+        message: text,
+        category: cat,
+        courseName: course,
+        createdAt: DateTime.now(),
+      ),
+    );
+    _changed();
+    notifyUser(context, 'Diskusi ditambahkan di sesi ini.');
+  }
+
+  void _toggleLike(DiscussionPost p) {
+    final uid = myUid();
+    if (!p.likedBy.add(uid)) p.likedBy.remove(uid);
+    _changed();
+  }
+
+  void _openThread(DiscussionPost p) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _ThreadSheet(post: p, onChanged: _changed),
+    );
+  }
+
+  Future<void> _delete(DiscussionPost p) async {
+    final yes = await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: Text(t2('Hapus diskusi?', 'Delete discussion?')),
+        content: Text(t2('Postingan dan semua balasannya akan dihapus.',
+            'The post and all its replies will be removed.')),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(d, false),
+              child: Text(tx('Batal'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(d, true),
+              child: Text(t2('Hapus', 'Delete'))),
+        ],
+      ),
+    );
+    if (yes == true) {
+      discussionPosts.remove(p);
+      _changed();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final list = _visible;
+    final totalReplies =
+    discussionPosts.fold<int>(0, (n, p) => n + p.replies.length);
+    final solvedCount = discussionPosts.where((p) => p.solved).length;
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: appEnglish,
+      builder: (context, _, _) => Scaffold(
+        appBar: AppBar(
+          title: Text(tx('Forum Diskusi')),
+          actions: [
+            IconButton(
+              tooltip: popular
+                  ? t2('Urutkan: terpopuler', 'Sort: popular')
+                  : t2('Urutkan: terbaru', 'Sort: newest'),
+              icon: Icon(popular
+                  ? Icons.local_fire_department
+                  : Icons.schedule_outlined),
+              onPressed: () => setState(() => popular = !popular),
+            ),
+          ],
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: _compose,
+          icon: const Icon(Icons.edit_outlined),
+          label: Text(t2('Buat diskusi', 'New post')),
+        ),
+        body: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+              child: TextField(
+                onChanged: (v) => setState(() => query = v.trim().toLowerCase()),
+                decoration: InputDecoration(
+                  hintText: t2('Cari diskusi...', 'Search discussions...'),
+                  prefixIcon: const Icon(Icons.search),
+                  contentPadding: const EdgeInsets.symmetric(vertical: 0),
+                ),
+              ),
+            ),
+            SizedBox(
+              height: 52,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding:
+                const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                children: [
+                  _chip('all', t2('Semua', 'All'), Icons.apps_rounded),
+                  for (final k in discussionCategories)
+                    _chip(k.id, k.label, k.icon),
+                  _chip('unanswered', t2('Belum terjawab', 'Unanswered'),
+                      Icons.help_center_outlined),
+                  _chip('mine', t2('Punyaku', 'Mine'), Icons.person_outline),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 2),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      t2('${discussionPosts.length} diskusi • $totalReplies balasan • $solvedCount terjawab',
+                          '${discussionPosts.length} posts • $totalReplies replies • $solvedCount answered'),
+                      style: const TextStyle(color: Colors.grey, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: list.isEmpty
+                  ? Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(32),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.forum_outlined,
+                          size: 56, color: Colors.grey),
+                      const SizedBox(height: 12),
+                      Text(
+                        t2('Belum ada diskusi di sini. Mulai percakapan pertama!',
+                            'Nothing here yet. Start the first conversation!'),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
+                  ),
+                ),
+              )
+                  : ListView.builder(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                itemCount: list.length,
+                itemBuilder: (context, i) => _postCard(list[i]),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String id, String label, IconData icon) => Padding(
+    padding: const EdgeInsets.only(right: 8),
+    child: FilterChip(
+      avatar: Icon(icon, size: 16),
+      label: Text(label),
+      selected: filter == id,
+      showCheckmark: false,
+      onSelected: (_) => setState(() => filter = id),
+    ),
+  );
+
+  Widget _postCard(DiscussionPost p) {
+    final uid = myUid();
+    final liked = p.likedBy.contains(uid);
+    final cat = categoryOf(p.category);
+    final tag = roleTag(p.role);
+    final initial =
+    p.author.trim().isEmpty ? '?' : p.author.trim()[0].toUpperCase();
+    final canDelete = p.authorId == uid || isForumStaff;
+
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: () => _openThread(p),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (p.pinned)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.push_pin, size: 14, color: primaryColor),
+                      const SizedBox(width: 4),
+                      Text(t2('Disematkan', 'Pinned'),
+                          style: const TextStyle(
+                              fontSize: 12,
+                              color: primaryColor,
+                              fontWeight: FontWeight.w600)),
+                    ],
+                  ),
+                ),
+              Row(
+                children: [
+                  CircleAvatar(
+                    backgroundColor: primaryColor.withValues(alpha: 0.12),
+                    child: Text(initial,
+                        style: const TextStyle(
+                            color: primaryColor, fontWeight: FontWeight.bold)),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
-                            const CircleAvatar(
-                              child: Icon(Icons.person_outline),
+                            Flexible(
+                              child: Text(tx(p.author),
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                      fontWeight: FontWeight.bold)),
                             ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                tx(post.author),
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
+                            if (tag != null) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                    horizontal: 6, vertical: 2),
+                                decoration: BoxDecoration(
+                                  color: tag.color.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(8),
                                 ),
+                                child: Text(tag.label,
+                                    style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w700,
+                                        color: tag.color)),
                               ),
-                            ),
-                            Text(
-                              '${post.createdAt.hour.toString().padLeft(2, '0')}:${post.createdAt.minute.toString().padLeft(2, '0')}',
-                              style: const TextStyle(
-                                fontSize: 12,
-                                color: Colors.grey,
-                              ),
-                            ),
+                            ],
                           ],
                         ),
-                        const SizedBox(height: 14),
-                        Text(tx(post.message),
-                            style: const TextStyle(height: 1.5)),
-                        const SizedBox(height: 12),
-                        Row(
-                          children: [
-                            TextButton.icon(
-                              onPressed: () => setState(() => post.likes++),
-                              icon: const Icon(Icons.favorite_border),
-                              label: Text('${post.likes} ${tx('suka')}'),
-                            ),
-                            TextButton.icon(
-                              onPressed: () => showReplyDialog(context, post),
-                              icon: const Icon(Icons.reply_outlined),
-                              label: Text(
-                                  '${post.replies.length} ${tx('balasan')}'),
-                            ),
-                          ],
-                        ),
-                        ...post.replies.map(
-                              (reply) => Container(
-                            width: double.infinity,
-                            margin: const EdgeInsets.only(top: 6, left: 14),
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              color: primaryColor.withValues(alpha: 0.07),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(tx(reply)),
-                          ),
-                        ),
+                        Text(timeAgo(p.createdAt),
+                            style: const TextStyle(
+                                fontSize: 11, color: Colors.grey)),
                       ],
                     ),
                   ),
-                );
-              },
-            ),
+                  if (canDelete || isForumStaff)
+                    PopupMenuButton<String>(
+                      onSelected: (v) {
+                        if (v == 'del') {
+                          _delete(p);
+                        } else if (v == 'pin') {
+                          p.pinned = !p.pinned;
+                          _changed();
+                        }
+                      },
+                      itemBuilder: (_) => [
+                        if (isForumStaff)
+                          PopupMenuItem(
+                              value: 'pin',
+                              child: Text(p.pinned
+                                  ? t2('Lepas sematan', 'Unpin')
+                                  : t2('Sematkan', 'Pin'))),
+                        if (canDelete)
+                          PopupMenuItem(
+                              value: 'del',
+                              child: Text(t2('Hapus', 'Delete'))),
+                      ],
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _miniTag(cat.icon, cat.label, cat.color),
+                  if (p.isQuestion)
+                    p.solved
+                        ? _miniTag(Icons.check_circle_rounded,
+                        t2('Terjawab', 'Answered'), const Color(0xFF27AE60))
+                        : _miniTag(Icons.hourglass_empty_rounded,
+                        t2('Belum terjawab', 'Unanswered'), Colors.grey),
+                  if (p.courseName != null)
+                    _miniTag(Icons.menu_book_outlined, tx(p.courseName!),
+                        Colors.blueGrey),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Text(p.message, style: const TextStyle(height: 1.5)),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  TextButton.icon(
+                    onPressed: () => _toggleLike(p),
+                    icon: Icon(
+                      liked ? Icons.favorite : Icons.favorite_border,
+                      color: liked ? Colors.red : null,
+                      size: 20,
+                    ),
+                    label: Text('${p.likedBy.length}'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => _openThread(p),
+                    icon: const Icon(Icons.chat_bubble_outline, size: 20),
+                    label: Text('${p.replies.length}'),
+                  ),
+                  const Spacer(),
+                  Text(
+                    p.replies.isNotEmpty
+                        ? t2('Lihat balasan', 'View replies')
+                        : t2('Jadi yang pertama membalas', 'Be the first to reply'),
+                    style: const TextStyle(
+                        fontSize: 12,
+                        color: primaryColor,
+                        fontWeight: FontWeight.w600),
+                  ),
+                ],
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
 
-  Future<void> showReplyDialog(
-      BuildContext context,
-      DiscussionPost post,
-      ) async {
-    final controller = TextEditingController();
+  Widget _miniTag(IconData icon, String label, Color color) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: color.withValues(alpha: 0.12),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(icon, size: 13, color: color),
+        const SizedBox(width: 4),
+        Text(label,
+            style: TextStyle(
+                fontSize: 11, fontWeight: FontWeight.w600, color: color)),
+      ],
+    ),
+  );
+}
 
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: Text(tx('Balas diskusi')),
-        content: TextField(
-          controller: controller,
-          minLines: 1,
-          maxLines: 4,
-          decoration: InputDecoration(hintText: tx('Tulis balasan...')),
+class _ThreadSheet extends StatefulWidget {
+  final DiscussionPost post;
+  final VoidCallback onChanged;
+  const _ThreadSheet({required this.post, required this.onChanged});
+
+  @override
+  State<_ThreadSheet> createState() => _ThreadSheetState();
+}
+
+class _ThreadSheetState extends State<_ThreadSheet> {
+  final ctrl = TextEditingController();
+
+  DiscussionPost get p => widget.post;
+
+  @override
+  void dispose() {
+    ctrl.dispose();
+    super.dispose();
+  }
+
+  /// Jawaban terbaik di paling atas, sisanya urut waktu.
+  List<DiscussionReply> get _sortedReplies {
+    final l = [...p.replies];
+    l.sort((a, b) {
+      if (a.id == p.bestReplyId) return -1;
+      if (b.id == p.bestReplyId) return 1;
+      return a.createdAt.compareTo(b.createdAt);
+    });
+    return l;
+  }
+
+  void _commit() {
+    setState(() {});
+    widget.onChanged();
+  }
+
+  void _send() {
+    final text = ctrl.text.trim();
+    if (text.isEmpty) return;
+    p.replies.add(DiscussionReply(
+      id: DateTime.now().microsecondsSinceEpoch.toString(),
+      authorId: myUid(),
+      author: myDisplayName(),
+      role: _myRoleCache,
+      message: text,
+      createdAt: DateTime.now(),
+    ));
+    ctrl.clear();
+    _commit();
+  }
+
+  void _likeReply(DiscussionReply r) {
+    final uid = myUid();
+    if (!r.likedBy.add(uid)) r.likedBy.remove(uid);
+    _commit();
+  }
+
+  void _markBest(DiscussionReply r) {
+    p.bestReplyId = p.bestReplyId == r.id ? null : r.id;
+    _commit();
+  }
+
+  void _deleteReply(DiscussionReply r) {
+    p.replies.remove(r);
+    if (p.bestReplyId == r.id) p.bestReplyId = null;
+    _commit();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cat = categoryOf(p.category);
+    final tag = roleTag(p.role);
+    final replies = _sortedReplies;
+
+    return Padding(
+      padding:
+      EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom),
+      child: SizedBox(
+        height: MediaQuery.of(context).size.height * 0.75,
+        child: Column(
+          children: [
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                children: [
+                  Row(
+                    children: [
+                      Flexible(
+                        child: Text(tx(p.author),
+                            style: const TextStyle(
+                                fontWeight: FontWeight.bold, fontSize: 16)),
+                      ),
+                      if (tag != null) ...[
+                        const SizedBox(width: 6),
+                        Text('• ${tag.label}',
+                            style: TextStyle(
+                                color: tag.color,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12)),
+                      ],
+                      const Spacer(),
+                      Icon(cat.icon, size: 16, color: cat.color),
+                      const SizedBox(width: 4),
+                      Text(cat.label,
+                          style: TextStyle(fontSize: 12, color: cat.color)),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Text(p.message, style: const TextStyle(height: 1.5)),
+                  const SizedBox(height: 16),
+                  const Divider(),
+                  Text(
+                    t2('${p.replies.length} balasan',
+                        '${p.replies.length} replies'),
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  if (p.replies.isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 16),
+                      child: Text(
+                        t2('Jadilah yang pertama membalas 👋',
+                            'Be the first to reply 👋'),
+                        style: const TextStyle(color: Colors.grey),
+                      ),
+                    ),
+                  for (final r in replies) _replyTile(r),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: ctrl,
+                      minLines: 1,
+                      maxLines: 3,
+                      onSubmitted: (_) => _send(),
+                      decoration:
+                      InputDecoration(hintText: tx('Tulis balasan...')),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  IconButton.filled(
+                    onPressed: _send,
+                    icon: const Icon(Icons.send_rounded),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: Text(tx('Batal')),
+      ),
+    );
+  }
+
+  Widget _replyTile(DiscussionReply r) {
+    final uid = myUid();
+    final tag = roleTag(r.role);
+    final isBest = r.id == p.bestReplyId;
+    final liked = r.likedBy.contains(uid);
+    final canMark = p.isQuestion && (p.authorId == uid || isForumStaff);
+    final canDelete = r.authorId == uid || isForumStaff;
+    final initial =
+    r.author.trim().isEmpty ? '?' : r.author.trim()[0].toUpperCase();
+    const green = Color(0xFF27AE60);
+
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isBest
+            ? green.withValues(alpha: 0.10)
+            : primaryColor.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: isBest ? Border.all(color: green.withValues(alpha: 0.5)) : null,
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (isBest)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                children: [
+                  const Icon(Icons.verified_rounded, size: 16, color: green),
+                  const SizedBox(width: 4),
+                  Text(t2('Jawaban terbaik', 'Best answer'),
+                      style: const TextStyle(
+                          fontSize: 12,
+                          color: green,
+                          fontWeight: FontWeight.w700)),
+                ],
+              ),
+            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              CircleAvatar(
+                radius: 14,
+                backgroundColor: primaryColor.withValues(alpha: 0.15),
+                child: Text(initial,
+                    style: const TextStyle(fontSize: 12, color: primaryColor)),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(r.author,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                  fontWeight: FontWeight.w700, fontSize: 13)),
+                        ),
+                        if (tag != null) ...[
+                          const SizedBox(width: 6),
+                          Text(tag.label,
+                              style: TextStyle(
+                                  fontSize: 10,
+                                  color: tag.color,
+                                  fontWeight: FontWeight.w700)),
+                        ],
+                        const SizedBox(width: 8),
+                        Text(timeAgo(r.createdAt),
+                            style: const TextStyle(
+                                fontSize: 11, color: Colors.grey)),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(r.message, style: const TextStyle(height: 1.4)),
+                  ],
+                ),
+              ),
+            ],
           ),
-          FilledButton(
-            onPressed: () {
-              final text = controller.text.trim();
-              if (text.isNotEmpty) {
-                setState(() => post.replies.add(text));
-              }
-              Navigator.pop(dialogContext);
-            },
-            child: Text(tx('Kirim')),
+          Row(
+            children: [
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                    visualDensity: VisualDensity.compact),
+                onPressed: () => _likeReply(r),
+                icon: Icon(liked ? Icons.favorite : Icons.favorite_border,
+                    size: 16, color: liked ? Colors.red : null),
+                label: Text('${r.likedBy.length}'),
+              ),
+              if (canMark)
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                      visualDensity: VisualDensity.compact),
+                  onPressed: () => _markBest(r),
+                  icon: Icon(
+                      isBest
+                          ? Icons.check_circle
+                          : Icons.check_circle_outline,
+                      size: 16,
+                      color: green),
+                  label: Text(
+                      isBest
+                          ? t2('Batalkan', 'Unmark')
+                          : t2('Jawaban terbaik', 'Best answer'),
+                      style: const TextStyle(color: green)),
+                ),
+              const Spacer(),
+              if (canDelete)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  tooltip: t2('Hapus', 'Delete'),
+                  icon: const Icon(Icons.delete_outline, size: 18),
+                  onPressed: () => _deleteReply(r),
+                ),
+            ],
           ),
         ],
       ),

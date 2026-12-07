@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -155,6 +154,11 @@ class _LecturerDashboardPageState extends State<LecturerDashboardPage> {
         title: Text(t2('Ruang Dosen', 'Lecturer Room')),
         actions: [
           IconButton(
+              tooltip: tx('Forum Diskusi'),
+              onPressed: () => Navigator.push(context,
+                  MaterialPageRoute(builder: (_) => const DiscussionPage())),
+              icon: const Icon(Icons.forum_outlined)),
+          IconButton(
               tooltip: t2('Muat ulang', 'Refresh'),
               onPressed: reload,
               icon: const Icon(Icons.refresh)),
@@ -302,6 +306,18 @@ class _LecturerDashboardPageState extends State<LecturerDashboardPage> {
                     title: Text(t2('Buat tugas baru', 'Create new assignment')),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => widget.onGo(2),
+                  ),
+                ),
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.forum_outlined,
+                        color: lecturerColor),
+                    title: Text(tx('Forum Diskusi')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(builder: (_) => const DiscussionPage()),
+                    ),
                   ),
                 ),
               ],
@@ -508,10 +524,13 @@ class LecturerProfilePage extends StatelessWidget {
         padding: const EdgeInsets.all(20),
         children: [
           const SizedBox(height: 12),
-          const CircleAvatar(
-            radius: 48,
-            backgroundColor: Color(0xFFD6F3EE),
-            child: Icon(Icons.school_rounded, size: 54, color: lecturerColor),
+          const Center(
+            child: AvatarEditor(
+              radius: 48,
+              icon: Icons.school_rounded,
+              color: lecturerColor,
+              bg: Color(0xFFD6F3EE),
+            ),
           ),
           const SizedBox(height: 16),
           Text(name,
@@ -548,6 +567,17 @@ class LecturerProfilePage extends StatelessWidget {
           ),
           Card(
             child: ListTile(
+              leading: const Icon(Icons.forum_outlined, color: lecturerColor),
+              title: Text(tx('Forum Diskusi')),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute(builder: (_) => const DiscussionPage()),
+              ),
+            ),
+          ),
+          Card(
+            child: ListTile(
               leading: const Icon(Icons.help_outline),
               title: Text(tx('Bantuan & dukungan')),
               trailing: const Icon(Icons.chevron_right),
@@ -557,6 +587,8 @@ class LecturerProfilePage extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(height: 20),
+          const BadgesPanel(forumOnly: true),
           const SizedBox(height: 20),
           OutlinedButton.icon(
             onPressed: () async {
