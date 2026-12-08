@@ -166,8 +166,7 @@ String tx(String text) {
     "RuangRakit LMS • Belajar, bertumbuh, berkarya.": "RuangRakit LMS • Learn, grow, create.",
     "Email dan password wajib diisi.": "Email and password are required.",
     "Akun ini tidak terdaftar sebagai peran yang dipilih.": "This account is not registered with the selected role.",
-    "Pendaftaran berhasil. Periksa email untuk verifikasi jika diminta.": "Registration successful. Check your email for verification if required.",
-    "Lengkapi data. Password minimal 6 karakter.": "Complete all fields. Password must be at least 6 characters.",
+    "Pendaftaran berhasil. Silakan masuk.": "Registration successful. Please sign in.",    "Lengkapi data. Password minimal 6 karakter.": "Complete all fields. Password must be at least 6 characters.",
     "Buat Akun": "Create Account",
     "Gabung dengan RuangRakit": "Join RuangRakit",
     "Isi data berikut untuk membuat akun.": "Fill in the details below to create an account.",
@@ -950,7 +949,7 @@ class _LoginPageState extends State<LoginPage> {
                   TextButton(
                     onPressed: () => appEnglish.value = !appEnglish.value,
                     child: const Text('🌐 ID / EN',
-                        style: TextStyle(color: Colors.grey)),
+                        style: TextStyle(color: Colors.black)),
                   ),
                   Text(
                     tx('RuangRakit LMS • Belajar, bertumbuh, berkarya.'),
