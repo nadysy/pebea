@@ -333,30 +333,32 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
                 ),
               ]),
               const SizedBox(height: 20),
-              GridView.count(
-                crossAxisCount: 4,
+              GridView(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                mainAxisSpacing: 12,
-                crossAxisSpacing: 12,
-                childAspectRatio: 1.35,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  mainAxisSpacing: 8,
+                  crossAxisSpacing: 8,
+                  mainAxisExtent: 96,
+                ),
                 children: [
-                  SummaryCard(
+                  CompactSummaryCard(
                       icon: Icons.people,
                       title: t2('Pengguna', 'Users'),
                       value: '${d['rr_profiles']}',
                       color: const Color(0xFF6657C8)),
-                  SummaryCard(
+                  CompactSummaryCard(
                       icon: Icons.menu_book,
                       title: t2('Kelas', 'Classes'),
                       value: '${d['rr_courses']}',
                       color: const Color(0xFF159B8A)),
-                  SummaryCard(
+                  CompactSummaryCard(
                       icon: Icons.description_outlined,
                       title: t2('Materi', 'Materials'),
                       value: '${d['rr_materials']}',
                       color: const Color(0xFFE89A43)),
-                  SummaryCard(
+                  CompactSummaryCard(
                       icon: Icons.assignment,
                       title: t2('Tugas', 'Assignments'),
                       value: '${d['rr_assignments']}',
@@ -1042,8 +1044,7 @@ class _AdminAssignmentsPageState extends State<AdminAssignmentsPage> {
   Future<List<Map<String, dynamic>>> _load() async {
     final base = supabase
         .from('rr_assignments')
-        .select('id, course_id, title, description, deadline, rr_courses(name)');
-    if (widget.lecturerOnly) {
+        .select('id, course_id, title, description, deadline, file_path, file_name, rr_courses(name)');    if (widget.lecturerOnly) {
       final ids = await myCourseIds();
       if (ids.isEmpty) return [];
       return rowsOf(await base.inFilter('course_id', ids).order('deadline'));
@@ -1071,59 +1072,147 @@ class _AdminAssignmentsPageState extends State<AdminAssignmentsPage> {
     DateTime deadline = a?['deadline'] != null
         ? DateTime.parse(a!['deadline'].toString()).toLocal()
         : DateTime.now().add(const Duration(days: 7));
+    final oldPath = a?['file_path']?.toString();
+    final oldName = a?['file_name']?.toString();
+    PlatformFile? newFile;
+    var removeFile = false;
 
     final ok = await showDialog<bool>(
       context: context,
       builder: (d) => StatefulBuilder(
-        builder: (d, set) => AlertDialog(
-          title: Text(a == null ? t2('Tugas baru', 'New assignment') : t2('Ubah tugas', 'Edit assignment')),
-          content: SingleChildScrollView(
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
-              DropdownButtonFormField<dynamic>(
-                initialValue: courseId,
-                isExpanded: true,
-                decoration: InputDecoration(labelText: t2('Kelas', 'Class')),
-                items: [
-                  for (final c in courseRows)
-                    DropdownMenuItem(value: c['id'], child: Text('${c['name'] ?? c['code']}', overflow: TextOverflow.ellipsis)),
-                ],
-                onChanged: (v) => set(() => courseId = v),
+        builder: (d, set) {
+          final shownName = newFile?.name ?? (removeFile ? null : oldName);
+          return AlertDialog(
+            title: Text(a == null
+                ? t2('Tugas baru', 'New assignment')
+                : t2('Ubah tugas', 'Edit assignment')),
+            content: SizedBox(
+              width: 420,
+              child: SingleChildScrollView(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  DropdownButtonFormField<dynamic>(
+                    initialValue: courseId,
+                    isExpanded: true,
+                    decoration: InputDecoration(labelText: t2('Kelas', 'Class')),
+                    items: [
+                      for (final c in courseRows)
+                        DropdownMenuItem(
+                            value: c['id'],
+                            child: Text('${c['name'] ?? c['code']}',
+                                overflow: TextOverflow.ellipsis)),
+                    ],
+                    onChanged: (v) => set(() => courseId = v),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                      controller: title,
+                      decoration: InputDecoration(labelText: t2('Judul', 'Title'))),
+                  const SizedBox(height: 10),
+                  TextField(
+                      controller: desc,
+                      minLines: 4,
+                      maxLines: 6,
+                      decoration:
+                      InputDecoration(labelText: t2('Deskripsi / instruksi', 'Description / instructions'))),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.calendar_month),
+                    label: Text('${tx('Tenggat:')} ${dateText(deadline)}'),
+                    onPressed: () async {
+                      final p = await showDatePicker(
+                        context: d,
+                        initialDate: deadline,
+                        firstDate: DateTime(2024),
+                        lastDate: DateTime(2035),
+                      );
+                      if (p != null) {
+                        set(() => deadline = DateTime(p.year, p.month, p.day, 23, 59));
+                      }
+                    },
+                  ),
+                  const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      border: Border.all(color: Colors.black26),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                            t2('Lampiran tugas (opsional)', 'Assignment attachment (optional)'),
+                            style: const TextStyle(fontWeight: FontWeight.bold)),
+                        const SizedBox(height: 6),
+                        Row(children: [
+                          const Icon(Icons.attach_file, size: 18),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              shownName ?? t2('Belum ada file', 'No file yet'),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (shownName != null)
+                            IconButton(
+                              icon: const Icon(Icons.close, size: 18),
+                              onPressed: () => set(() {
+                                newFile = null;
+                                removeFile = true;
+                              }),
+                            ),
+                        ]),
+                        const SizedBox(height: 6),
+                        OutlinedButton.icon(
+                          icon: const Icon(Icons.upload_file),
+                          label: Text(shownName == null
+                              ? t2('Pilih file', 'Choose file')
+                              : t2('Ganti file', 'Replace file')),
+                          onPressed: () async {
+                            try {
+                              final files = await FilePicker.pickFiles(
+                                type: FileType.custom,
+                                allowedExtensions: ['pdf', 'doc', 'docx', 'ppt', 'pptx', 'zip'],
+                              );
+                              if (files.isNotEmpty) {
+                                set(() {
+                                  newFile = files.first;
+                                  removeFile = false;
+                                });
+                              }
+                            } catch (e) {
+                              if (d.mounted) notifyUser(d, 'Gagal memilih file: $e');
+                            }
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ]),
               ),
-              const SizedBox(height: 10),
-              TextField(controller: title, decoration: InputDecoration(labelText: t2('Judul', 'Title'))),
-              const SizedBox(height: 10),
-              TextField(controller: desc, minLines: 3, maxLines: 5, decoration: InputDecoration(labelText: t2('Deskripsi', 'Description'))),
-              const SizedBox(height: 10),
-              OutlinedButton.icon(
-                icon: const Icon(Icons.calendar_month),
-                label: Text('${tx('Tenggat:')} ${dateText(deadline)}'),
-                onPressed: () async {
-                  final p = await showDatePicker(
-                    context: d,
-                    initialDate: deadline,
-                    firstDate: DateTime(2024),
-                    lastDate: DateTime(2035),
-                  );
-                  if (p != null) set(() => deadline = DateTime(p.year, p.month, p.day, 23, 59));
-                },
-              ),
-            ]),
-          ),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Batal'))),
-            FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(t2('Simpan', 'Save'))),
-          ],
-        ),
+            ),
+            actions: [
+              TextButton(onPressed: () => Navigator.pop(d, false), child: Text(tx('Batal'))),
+              FilledButton(onPressed: () => Navigator.pop(d, true), child: Text(t2('Simpan', 'Save'))),
+            ],
+          );
+        },
       ),
     );
+
     final t = title.text.trim(), ds = desc.text.trim();
-    title.dispose();
-    desc.dispose();
+    Future.delayed(const Duration(milliseconds: 400), () {
+      title.dispose();
+      desc.dispose();
+    });
     if (ok != true || !mounted) return;
     if (t.isEmpty) {
       notifyUser(context, t2('Judul wajib diisi.', 'Title is required.'));
       return;
     }
+    final picked = newFile;
+    final drop = removeFile;
+
     await _run(context, () async {
       final data = {
         'course_id': courseId,
@@ -1131,15 +1220,43 @@ class _AdminAssignmentsPageState extends State<AdminAssignmentsPage> {
         'description': ds,
         'deadline': deadline.toUtc().toIso8601String(),
       };
+      dynamic id;
       if (a == null) {
-        await supabase.from('rr_assignments').insert(data);
+        final r = await supabase.from('rr_assignments').insert(data).select('id').single();
+        id = r['id'];
       } else {
         await supabase.from('rr_assignments').update(data).eq('id', a['id']);
+        id = a['id'];
+      }
+
+      if (picked != null) {
+        final bytes = await picked.readAsBytes();
+        final safe = picked.name.replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+        final path = '$courseId/assignments/${DateTime.now().millisecondsSinceEpoch}_$safe';
+        await supabase.storage.from('materials').uploadBinary(
+          path,
+          bytes,
+          fileOptions: FileOptions(contentType: _mimeOf(picked.name), upsert: false),
+        );
+        await supabase
+            .from('rr_assignments')
+            .update({'file_path': path, 'file_name': picked.name}).eq('id', id);
+        if (oldPath != null) {
+          try {
+            await supabase.storage.from('materials').remove([oldPath]);
+          } catch (_) {}
+        }
+      } else if (drop && oldPath != null) {
+        await supabase
+            .from('rr_assignments')
+            .update({'file_path': null, 'file_name': null}).eq('id', id);
+        try {
+          await supabase.storage.from('materials').remove([oldPath]);
+        } catch (_) {}
       }
       reload();
     }, ok: t2('Tugas disimpan.', 'Assignment saved.'));
   }
-
   Future<void> remove(Map<String, dynamic> a) async {
     if (!await _confirm(context, t2('Hapus tugas "${a['title']}"?', 'Delete assignment "${a['title']}"?'))) {
       return;
@@ -1415,7 +1532,7 @@ class _AvatarEditorState extends State<AvatarEditor> {
               customBorder: const CircleBorder(),
               onTap: _pick,
               child: Padding(
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(6),
                 child: busy
                     ? const SizedBox(
                   height: 16,
@@ -1614,16 +1731,16 @@ class _BadgesPanelState extends State<BadgesPanel> {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Container(
-                height: 50,
-                width: 50,
+                height: 42,
+                width: 42,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: b.unlocked ? b.color : Colors.grey.shade200,
                 ),
                 child: Icon(b.unlocked ? b.icon : Icons.lock_outline,
-                    size: 26, color: b.unlocked ? Colors.white : Colors.grey),
+                    size: 22, color: b.unlocked ? Colors.white : Colors.grey),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Text(
                 t2(b.title, b.titleEn),
                 maxLines: 2,
@@ -1661,13 +1778,15 @@ class _BadgesPanelState extends State<BadgesPanel> {
               ],
             ),
             const SizedBox(height: 8),
-            GridView.count(
-              crossAxisCount: 4,
+            GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.85,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 4,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                mainAxisExtent: 90,
+              ),
               children: [for (final b in badges) _tile(b)],
             ),
           ],

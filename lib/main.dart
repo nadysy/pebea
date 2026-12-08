@@ -393,6 +393,8 @@ class TaskItem {
   final String course;
   final String description;
   final DateTime deadline;
+  final String? filePath;
+  final String? fileName;
 
   const TaskItem({
     required this.id,
@@ -400,6 +402,8 @@ class TaskItem {
     required this.course,
     required this.description,
     required this.deadline,
+    this.filePath,
+    this.fileName,
   });
 }
 
@@ -469,7 +473,7 @@ Future<void> refreshData() async {
 
   final t = await supabase
       .from('rr_assignments')
-      .select('id, title, description, deadline, rr_courses(name)')
+      .select('id, title, description, deadline, file_path, file_name, rr_courses(name)')
       .order('deadline');
   tasks = [
     for (final r in t)
@@ -481,6 +485,8 @@ Future<void> refreshData() async {
         deadline: DateTime.tryParse(r['deadline']?.toString() ?? '')
             ?.toLocal() ??
             DateTime.now(),
+        filePath: r['file_path']?.toString(),
+        fileName: r['file_name']?.toString(),
       ),
   ];
   dataVersion.value++;
@@ -815,6 +821,8 @@ class RegisterPage extends StatefulWidget {
   @override
   State<RegisterPage> createState() => _RegisterPageState();
 }
+final adminCodeController = TextEditingController();
+String selectedRole = 'mahasiswa';
 
 class _RegisterPageState extends State<RegisterPage> {
   final nameController = TextEditingController();
@@ -827,6 +835,7 @@ class _RegisterPageState extends State<RegisterPage> {
     nameController.dispose();
     emailController.dispose();
     passwordController.dispose();
+    adminCodeController.dispose();
     super.dispose();
   }
 
@@ -834,20 +843,42 @@ class _RegisterPageState extends State<RegisterPage> {
     final name = nameController.text.trim();
     final email = emailController.text.trim();
     final password = passwordController.text;
+    final adminCode = adminCodeController.text.trim();
 
     if (name.isEmpty || email.isEmpty || password.length < 6) {
       notifyUser(context, 'Lengkapi data. Password minimal 6 karakter.');
+      return;
+    }
+    if (selectedRole == 'admin' && adminCode.isEmpty) {
+      notifyUser(context, t2('Masukkan kode rahasia admin.',
+          'Enter the admin secret code.'));
       return;
     }
 
     setState(() => loading = true);
 
     try {
-      // Peran TIDAK dikirim dari klien; trigger database mengisi 'mahasiswa'.
+      // Cek kode admin dulu di server
+      if (selectedRole == 'admin') {
+        final valid = await supabase
+            .rpc('rr_check_admin_code', params: {'p_code': adminCode});
+        if (valid != true) {
+          if (mounted) {
+            notifyUser(context, t2('Kode rahasia admin salah.',
+                'Incorrect admin secret code.'));
+          }
+          return;
+        }
+      }
+
       final result = await supabase.auth.signUp(
         email: email,
         password: password,
-        data: {'full_name': name},
+        data: {
+          'full_name': name,
+          'requested_role': selectedRole,
+          if (selectedRole == 'admin') 'admin_code': adminCode,
+        },
       );
 
       if (!mounted) return;
@@ -861,6 +892,8 @@ class _RegisterPageState extends State<RegisterPage> {
       }
     } on AuthException catch (e) {
       if (mounted) notifyUser(context, 'Pendaftaran gagal: ${e.message}');
+    } on PostgrestException catch (e) {
+      if (mounted) notifyUser(context, 'Terjadi kesalahan: ${e.message}');
     } catch (e) {
       if (mounted) notifyUser(context, 'Terjadi kesalahan: $e');
     } finally {
@@ -902,6 +935,31 @@ class _RegisterPageState extends State<RegisterPage> {
               labelText: tx('Password minimal 6 karakter'),
             ),
           ),
+          const SizedBox(height: 16),
+          DropdownButtonFormField<String>(
+            initialValue: selectedRole,
+            decoration: InputDecoration(
+              labelText: t2('Daftar sebagai', 'Register as'),
+              prefixIcon: const Icon(Icons.badge_outlined),
+            ),
+            items: [
+              DropdownMenuItem(value: 'mahasiswa', child: Text(tx('Mahasiswa'))),
+              DropdownMenuItem(value: 'dosen', child: Text(tx('Dosen'))),
+              DropdownMenuItem(value: 'admin', child: Text(tx('Admin'))),
+            ],
+            onChanged: (v) => setState(() => selectedRole = v ?? selectedRole),
+          ),
+          if (selectedRole == 'admin') ...[
+            const SizedBox(height: 16),
+            TextField(
+              controller: adminCodeController,
+              obscureText: true,
+              decoration: InputDecoration(
+                labelText: t2('Kode rahasia admin', 'Admin secret code'),
+                prefixIcon: const Icon(Icons.vpn_key_outlined),
+              ),
+            ),
+          ],
           const SizedBox(height: 24),
           FilledButton(
             onPressed: loading ? null : register,
@@ -1246,7 +1304,51 @@ class SummaryCard extends StatelessWidget {
     );
   }
 }
+class CompactSummaryCard extends StatelessWidget {
+  final IconData icon;
+  final String title;
+  final String value;
+  final Color color;
 
+  const CompactSummaryCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    required this.value,
+    required this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: color, size: 22),
+            const SizedBox(height: 4),
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(value,
+                  style: const TextStyle(
+                      fontSize: 20, fontWeight: FontWeight.bold)),
+            ),
+            Text(
+              title,
+              maxLines: 2,
+              textAlign: TextAlign.center,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                  color: Colors.grey, fontSize: 10, height: 1.15),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 class QuickAction extends StatelessWidget {
   final IconData icon;
   final String label;
@@ -2386,7 +2488,16 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       if (mounted) notifyUser(context, 'Gagal memilih file: $e');
     }
   }
-
+  Future<void> downloadAttachment() async {
+    final path = widget.task.filePath ?? '';
+    if (path.isEmpty) return;
+    try {
+      final url = await supabase.storage.from('materials').createSignedUrl(path, 300);
+      await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    } catch (e) {
+      if (mounted) notifyUser(context, 'Terjadi kesalahan: $e');
+    }
+  }
   Future<void> submitTask() async {
     final file = selectedFile;
 
@@ -2494,6 +2605,17 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
               subtitle: Text(dateText(widget.task.deadline)),
             ),
           ),
+          if ((widget.task.filePath ?? '').isNotEmpty) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              onPressed: downloadAttachment,
+              icon: const Icon(Icons.download_outlined),
+              label: Text(
+                '${t2('Unduh lampiran', 'Download attachment')} • ${widget.task.fileName ?? ''}',
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          ],
           const SizedBox(height: 24),
           Text(
             tx('Kumpulkan tugas'),
@@ -2897,13 +3019,15 @@ class _ProgressPageState extends State<ProgressPage> {
               style: const TextStyle(color: Colors.grey, fontSize: 12),
             ),
             const SizedBox(height: 12),
-            GridView.count(
-              crossAxisCount: 5,
+            GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.82,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 5,
+                mainAxisSpacing: 8,
+                crossAxisSpacing: 8,
+                mainAxisExtent: 104,
+              ),
               children: [for (final b in badges) _badgeTile(b)],
             ),
           ],
@@ -2927,8 +3051,8 @@ class _ProgressPageState extends State<ProgressPage> {
                 alignment: Alignment.center,
                 children: [
                   Container(
-                    height: 54,
-                    width: 54,
+                    height: 40,
+                    width: 40,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       gradient: b.unlocked
@@ -2940,7 +3064,7 @@ class _ProgressPageState extends State<ProgressPage> {
                       color: b.unlocked ? null : Colors.grey.shade200,
                     ),
                     child: Icon(b.icon,
-                        size: 28,
+                        size: 22,
                         color: b.unlocked ? Colors.white : Colors.grey),
                   ),
                   if (!b.unlocked)
@@ -2948,30 +3072,30 @@ class _ProgressPageState extends State<ProgressPage> {
                       right: 0,
                       bottom: 0,
                       child: CircleAvatar(
-                        radius: 10,
+                        radius: 8,
                         backgroundColor: Colors.white,
-                        child: Icon(Icons.lock, size: 12, color: Colors.grey),
+                        child: Icon(Icons.lock, size: 10, color: Colors.grey),
                       ),
                     ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 4),
               Text(
                 t2(b.title, b.titleEn),
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 9,
                   fontWeight: FontWeight.w700,
                   color: b.unlocked ? null : Colors.grey,
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 1.1),
               Text(
                 b.unlocked ? '✓' : b.progress,
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 9,
                   color: b.unlocked ? b.color : Colors.grey,
                   fontWeight: FontWeight.w600,
                 ),
