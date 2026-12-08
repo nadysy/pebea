@@ -99,8 +99,7 @@ class _AttendancePageState extends State<AttendancePage> {
               padding: const EdgeInsets.all(22),
               child: Column(
                 children: [
-                  const Icon(Icons.qr_code_scanner,
-                      size: 64, color: primaryColor),
+                  rrImage('assets/feature/qr_code.png', size: 72),
                   const SizedBox(height: 14),
                   SizedBox(
                     width: double.infinity,
@@ -658,8 +657,7 @@ class _LecturerSessionPageState extends State<LecturerSessionPage> {
                           t2('Tutup absensi sekarang', 'Close attendance now')),
                     ),
                   ] else ...[
-                    const Icon(Icons.lock_outline,
-                        size: 48, color: Colors.grey),
+                    rrImage('assets/mascot/tidur.png', size: 96),
                     const SizedBox(height: 8),
                     Text(t2('Sesi absensi ditutup', 'Attendance session closed'),
                         style: const TextStyle(

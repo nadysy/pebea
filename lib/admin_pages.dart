@@ -316,7 +316,10 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
             padding: const EdgeInsets.all(20),
             children: [
               Row(children: [
-                const AvatarEditor(radius: 30, icon: Icons.admin_panel_settings),
+                const AvatarEditor(
+                    radius: 30,
+                    icon: Icons.admin_panel_settings,
+                    roleAsset: 'assets/role/admin.png'),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Column(
@@ -368,7 +371,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               const SizedBox(height: 12),
               Card(
                 child: ListTile(
-                  leading: const Icon(Icons.inbox, color: primaryColor),
+                  leading: rrImage('assets/feature/file.png', size: 34),
                   title: Text(t2('Pengumpulan tugas', 'Task submissions')),
                   subtitle: Text('${d['rr_submissions']}'),
                   trailing: const Icon(Icons.chevron_right),
@@ -382,7 +385,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               const SizedBox(height: 8),
               Card(
                 child: ListTile(
-                  leading: const Icon(Icons.manage_accounts_outlined),
+                  leading: rrImage('assets/feature/kelola_pengguna.png', size: 34),
                   title: Text(t2('Kelola pengguna & peran', 'Manage users & roles')),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => widget.onGo(1),
@@ -390,7 +393,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               ),
               Card(
                 child: ListTile(
-                  leading: const Icon(Icons.library_add_outlined),
+                  leading: rrImage('assets/feature/kelola_kelas.png', size: 34),
                   title: Text(t2('Kelola kelas & materi', 'Manage classes & materials')),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => widget.onGo(2),
@@ -398,7 +401,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               ),
               Card(
                 child: ListTile(
-                  leading: const Icon(Icons.add_task),
+                  leading: rrImage('assets/feature/tugas.png', size: 34),
                   title: Text(t2('Buat tugas baru', 'Create new assignment')),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => widget.onGo(3),
@@ -406,7 +409,7 @@ class _AdminDashboardPageState extends State<AdminDashboardPage> {
               ),
               Card(
                 child: ListTile(
-                  leading: const Icon(Icons.forum_outlined),
+                  leading: rrImage('assets/feature/diskusi.png', size: 34),
                   title: Text(tx('Forum Diskusi')),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.push(context,
@@ -1441,12 +1444,14 @@ class AvatarEditor extends StatefulWidget {
   final IconData icon;
   final Color color;
   final Color bg;
+  final String? roleAsset; // gambar peran, tampil bila belum ada foto
   const AvatarEditor({
     super.key,
     this.radius = 48,
     this.icon = Icons.person,
     this.color = primaryColor,
     this.bg = const Color(0xFFE9E5FF),
+    this.roleAsset,
   });
 
   @override
@@ -1519,7 +1524,12 @@ class _AvatarEditorState extends State<AvatarEditor> {
           backgroundColor: widget.bg,
           backgroundImage: url == null ? null : NetworkImage(url),
           child: url == null
-              ? Icon(widget.icon, size: widget.radius * 1.1, color: widget.color)
+              ? (widget.roleAsset != null
+              ? ClipOval(
+              child: rrImage(widget.roleAsset!,
+                  size: widget.radius * 1.7))
+              : Icon(widget.icon,
+              size: widget.radius * 1.1, color: widget.color))
               : null,
         ),
         Positioned(
@@ -1631,61 +1641,61 @@ class _BadgesPanelState extends State<BadgesPanel> {
           title: 'Langkah Pertama', titleEn: 'First Step',
           desc: 'Tandai satu materi sebagai selesai.',
           descEn: 'Mark one material as completed.',
-          icon: Icons.flag_rounded, color: const Color(0xFF159B8A),
+          icon: Icons.flag_rounded, asset: 'first_step', color: const Color(0xFF159B8A),
           unlocked: anyDone, progress: anyDone ? '1/1' : '0/1'),
       AppBadge(
           title: 'Rajin Membaca', titleEn: 'Avid Reader',
           desc: 'Capai rata-rata progres kelas 50%.',
           descEn: 'Reach 50% average class progress.',
-          icon: Icons.auto_stories_rounded, color: const Color(0xFF6657C8),
+          icon: Icons.auto_stories_rounded, asset: 'bookworm', color: const Color(0xFF6657C8),
           unlocked: average >= 0.5,
           progress: '${(average * 100).round().clamp(0, 50)}/50%'),
       AppBadge(
           title: 'Tuntas!', titleEn: 'Course Complete',
           desc: 'Selesaikan semua materi di satu kelas.',
           descEn: 'Finish every material in one class.',
-          icon: Icons.emoji_events_rounded, color: const Color(0xFFE89A43),
+          icon: Icons.emoji_events_rounded, asset: 'penyelesai_tepat_waktu', color: const Color(0xFFE89A43),
           unlocked: fullCourse, progress: fullCourse ? '1/1' : '0/1'),
       AppBadge(
           title: 'Pengumpul Tugas', titleEn: 'Task Submitter',
           desc: 'Kumpulkan tugas pertamamu.',
           descEn: 'Submit your first assignment.',
-          icon: Icons.assignment_turned_in_rounded, color: const Color(0xFFD76A92),
+          icon: Icons.assignment_turned_in_rounded, asset: 'deadline_fighter', color: const Color(0xFFD76A92),
           unlocked: submissions >= 1, progress: p(submissions, 1)),
       AppBadge(
           title: 'Disiplin', titleEn: 'Disciplined',
           desc: 'Kumpulkan 3 tugas.', descEn: 'Submit 3 assignments.',
-          icon: Icons.workspace_premium_rounded, color: const Color(0xFFB8860B),
+          icon: Icons.workspace_premium_rounded, asset: 'si_pembelajar_konsisten', color: const Color(0xFFB8860B),
           unlocked: submissions >= 3, progress: p(submissions, 3)),
       AppBadge(
           title: 'Hadir Terus', titleEn: 'Always Present',
           desc: 'Absen QR sebanyak 5 kali.', descEn: 'Check in via QR 5 times.',
-          icon: Icons.qr_code_scanner_rounded, color: const Color(0xFF2E86DE),
+          icon: Icons.qr_code_scanner_rounded, asset: 'rajin_banget', color: const Color(0xFF2E86DE),
           unlocked: attendance >= 5, progress: p(attendance, 5)),
       // ---- lencana forum (indeks 6..9) ----
       AppBadge(
           title: 'Suara Kelas', titleEn: 'Class Voice',
           desc: 'Buat diskusi pertamamu di forum.',
           descEn: 'Start your first forum discussion.',
-          icon: Icons.record_voice_over_rounded, color: const Color(0xFF8E44AD),
+          icon: Icons.record_voice_over_rounded, asset: 'explorer', color: const Color(0xFF8E44AD),
           unlocked: myPosts >= 1, progress: p(myPosts, 1)),
       AppBadge(
           title: 'Penolong', titleEn: 'Helper',
           desc: 'Beri 3 balasan di forum diskusi.',
           descEn: 'Post 3 replies in the forum.',
-          icon: Icons.volunteer_activism_rounded, color: const Color(0xFF27AE60),
+          icon: Icons.volunteer_activism_rounded, asset: 'penyemai_semangat', color: const Color(0xFF27AE60),
           unlocked: myReplies >= 3, progress: p(myReplies, 3)),
       AppBadge(
           title: 'Populer', titleEn: 'Popular',
           desc: 'Dapatkan 5 suka dari temanmu.',
           descEn: 'Receive 5 likes from classmates.',
-          icon: Icons.favorite_rounded, color: const Color(0xFFE74C3C),
+          icon: Icons.favorite_rounded, asset: 'ruangrakit_explorer', color: const Color(0xFFE74C3C),
           unlocked: likesGot >= 5, progress: p(likesGot, 5)),
       AppBadge(
           title: 'Pemecah Masalah', titleEn: 'Problem Solver',
           desc: 'Balasanmu dipilih sebagai jawaban terbaik.',
           descEn: 'Have a reply picked as the best answer.',
-          icon: Icons.lightbulb_rounded, color: const Color(0xFFF1C40F),
+          icon: Icons.lightbulb_rounded, asset: 'si_kutub_buku', color: const Color(0xFFF1C40F),
           unlocked: bestAnswers >= 1, progress: p(bestAnswers, 1)),
     ];
     return widget.forumOnly ? all.sublist(6) : all;
@@ -1695,13 +1705,7 @@ class _BadgesPanelState extends State<BadgesPanel> {
     showDialog<void>(
       context: context,
       builder: (d) => AlertDialog(
-        icon: CircleAvatar(
-          radius: 32,
-          backgroundColor:
-          b.unlocked ? b.color.withValues(alpha: 0.15) : Colors.grey.shade200,
-          child: Icon(b.unlocked ? b.icon : Icons.lock_outline,
-              size: 34, color: b.unlocked ? b.color : Colors.grey),
-        ),
+        icon: badgeImage(b, 84),
         title: Text(t2(b.title, b.titleEn), textAlign: TextAlign.center),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           Text(t2(b.desc, b.descEn), textAlign: TextAlign.center),
@@ -1730,16 +1734,7 @@ class _BadgesPanelState extends State<BadgesPanel> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Container(
-                height: 42,
-                width: 42,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: b.unlocked ? b.color : Colors.grey.shade200,
-                ),
-                child: Icon(b.unlocked ? b.icon : Icons.lock_outline,
-                    size: 22, color: b.unlocked ? Colors.white : Colors.grey),
-              ),
+              badgeImage(b, 42),
               const SizedBox(height: 4),
               Text(
                 t2(b.title, b.titleEn),

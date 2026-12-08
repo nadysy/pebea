@@ -45,6 +45,70 @@ void bumpDiscussion() => discussionVersion.value++;
 String pickLang(String id, String? en) =>
     (appEnglish.value && en != null && en.trim().isNotEmpty) ? en : id;
 
+/// Gambar dari folder assets/ (didaftarkan di pubspec.yaml).
+/// Bila file tidak ditemukan, tampil ikon cadangan supaya aplikasi tidak error.
+Widget rrImage(String path, {double? size, BoxFit fit = BoxFit.contain}) =>
+    Image.asset(
+      path,
+      width: size,
+      height: size,
+      fit: fit,
+      errorBuilder: (_, _, _) => Icon(Icons.image_not_supported_outlined,
+          size: size ?? 24, color: Colors.grey),
+    );
+
+/// Maskot + teks pendek, dipakai untuk keadaan kosong.
+class MascotMessage extends StatelessWidget {
+  final String mascot; // nama file di assets/mascot (tanpa .png)
+  final String text;
+  final double size;
+  const MascotMessage(
+      {super.key, required this.mascot, required this.text, this.size = 110});
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 12),
+    child: Column(
+      children: [
+        rrImage('assets/mascot/$mascot.png', size: size),
+        const SizedBox(height: 8),
+        Text(text,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.grey)),
+      ],
+    ),
+  );
+}
+
+/// Dropdown peran dengan gambar kecil.
+DropdownMenuItem<String> roleItem(String value, String label, String asset) =>
+    DropdownMenuItem(
+      value: value,
+      child: Row(children: [
+        rrImage(asset, size: 28),
+        const SizedBox(width: 10),
+        Text(label),
+      ]),
+    );
+
+/// Lencana: berwarna bila terbuka, abu-abu pudar bila masih terkunci.
+Widget badgeImage(AppBadge b, double size) {
+  final img = rrImage('assets/badge/${b.asset}.png', size: size);
+  if (b.unlocked) return img;
+  return Opacity(
+    opacity: 0.45,
+    child: ColorFiltered(
+      colorFilter: const ColorFilter.matrix(<double>[
+        0.2126, 0.7152, 0.0722, 0, 0,
+        0.2126, 0.7152, 0.0722, 0, 0,
+        0.2126, 0.7152, 0.0722, 0, 0,
+        0, 0, 0, 1, 0,
+      ]),
+      child: img,
+    ),
+  );
+}
+
 String tx(String text) {
   const translations = <String, String>{
     "Masuk": "Sign in",
@@ -306,7 +370,121 @@ class _RuangRakitAppState extends State<RuangRakitApp> {
     );
   }
 }
+class WelcomePage extends StatelessWidget {
+  final VoidCallback onThemeChanged;
+  const WelcomePage({super.key, required this.onThemeChanged});
 
+  @override
+  Widget build(BuildContext context) {
+    return ValueListenableBuilder<bool>(
+      valueListenable: appEnglish,
+      builder: (context, _, _) => Scaffold(
+        body: Stack(
+          children: [
+            // Latar gradien
+            Container(
+              width: double.infinity,
+              height: double.infinity,
+              decoration: const BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: [Color(0xFF6657C8), Color(0xFF9285E8)],
+                ),
+              ),
+            ),
+            // Lingkaran dekorasi
+            Positioned(
+              top: -80,
+              right: -60,
+              child: Container(
+                height: 240,
+                width: 240,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.12),
+                ),
+              ),
+            ),
+            Positioned(
+              bottom: -100,
+              left: -80,
+              child: Container(
+                height: 300,
+                width: 300,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: const Color(0xFF4CC3B1).withValues(alpha: 0.35),
+                ),
+              ),
+            ),
+            // Isi halaman (harus paling akhir supaya di atas lingkaran)
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.all(28),
+                child: Column(
+                  children: [
+                    const Spacer(flex: 2),
+                    rrImage('assets/mascot/maskot_utama.png', size: 220),
+                    const Text(
+                      'RuangRakit',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 36,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    const SizedBox(height: 28),
+                    Text(
+                      tx('Ruang belajar digital untuk perjalanan akademikmu.'),
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          color: Colors.white, fontSize: 15, height: 1.5),
+                    ),
+                    const Spacer(flex: 3),
+                    SizedBox(
+                      width: double.infinity,
+                      child: FilledButton(
+                        onPressed: () => Navigator.pushReplacement(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                LoginPage(onThemeChanged: onThemeChanged),
+                          ),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: Colors.white,
+                          foregroundColor: primaryColor,
+                          padding: const EdgeInsets.symmetric(vertical: 17),
+                        ),
+                        child: Text(t2('Mulai', 'Get Started'),
+                            style: const TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextButton(
+                      onPressed: () => appEnglish.value = !appEnglish.value,
+                      child: const Text('🌐 ID / EN',
+                          style: TextStyle(color: Colors.white)),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      tx('RuangRakit LMS • Belajar, bertumbuh, berkarya.'),
+                      style: const TextStyle(
+                          color: Colors.white70, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 // =====================================================
 // DATA
 // =====================================================
@@ -537,7 +715,7 @@ class _AuthGateState extends State<AuthGate> {
   @override
   Widget build(BuildContext context) {
     if (roleFuture == null) {
-      return LoginPage(onThemeChanged: widget.onThemeChanged);
+      return WelcomePage(onThemeChanged: widget.onThemeChanged);
     }
     return FutureBuilder<String>(
       future: roleFuture,
@@ -686,26 +864,8 @@ class _LoginPageState extends State<LoginPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Container(
-                    height: 88,
-                    width: 88,
-                    alignment: Alignment.center,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFE9E5FF),
-                      borderRadius: BorderRadius.circular(26),
-                    ),
-                    child: const Icon(
-                      Icons.school_rounded,
-                      size: 48,
-                      color: primaryColor,
-                    ),
-                  ),
+                  Image.asset('assets/logo/logo_ruangrakit.png', height: 90),
                   const SizedBox(height: 26),
-                  const Text(
-                    'RuangRakit',
-                    style: TextStyle(fontSize: 32, fontWeight: FontWeight.w800),
-                  ),
-                  const SizedBox(height: 8),
                   Text(
                     tx('Ruang belajar digital untuk perjalanan akademikmu.'),
                     style: const TextStyle(color: Colors.grey),
@@ -724,18 +884,10 @@ class _LoginPageState extends State<LoginPage> {
                       prefixIcon: const Icon(Icons.person_outline),
                     ),
                     items: [
-                      DropdownMenuItem(
-                        value: 'Mahasiswa',
-                        child: Text(tx('Mahasiswa')),
-                      ),
-                      DropdownMenuItem(
-                        value: 'Dosen',
-                        child: Text(tx('Dosen')),
-                      ),
-                      DropdownMenuItem(
-                        value: 'Admin',
-                        child: Text(tx('Admin')),
-                      ),
+                      roleItem('Mahasiswa', tx('Mahasiswa'),
+                          'assets/role/mahasiswa.png'),
+                      roleItem('Dosen', tx('Dosen'), 'assets/role/dosen.png'),
+                      roleItem('Admin', tx('Admin'), 'assets/role/admin.png'),
                     ],
                     onChanged: (v) {
                       if (v != null) setState(() => role = v);
@@ -943,9 +1095,9 @@ class _RegisterPageState extends State<RegisterPage> {
               prefixIcon: const Icon(Icons.badge_outlined),
             ),
             items: [
-              DropdownMenuItem(value: 'mahasiswa', child: Text(tx('Mahasiswa'))),
-              DropdownMenuItem(value: 'dosen', child: Text(tx('Dosen'))),
-              DropdownMenuItem(value: 'admin', child: Text(tx('Admin'))),
+              roleItem('mahasiswa', tx('Mahasiswa'), 'assets/role/mahasiswa.png'),
+              roleItem('dosen', tx('Dosen'), 'assets/role/dosen.png'),
+              roleItem('admin', tx('Admin'), 'assets/role/admin.png'),
             ],
             onChanged: (v) => setState(() => selectedRole = v ?? selectedRole),
           ),
@@ -1000,6 +1152,12 @@ class MainNavigationPage extends StatefulWidget {
 class _MainNavigationPageState extends State<MainNavigationPage> {
   int index = 0;
 
+  Widget _nav(String name, {bool selected = false}) => Image.asset(
+    'assets/nav/$name.png',
+    width: selected ? 30 : 26,
+    opacity: AlwaysStoppedAnimation(selected ? 1.0 : 0.5),
+  );
+
   @override
   void initState() {
     super.initState();
@@ -1038,28 +1196,28 @@ class _MainNavigationPageState extends State<MainNavigationPage> {
             onDestinationSelected: (i) => setState(() => index = i),
             destinations: [
               NavigationDestination(
-                icon: const Icon(Icons.home_outlined),
-                selectedIcon: const Icon(Icons.home),
+                icon: _nav('beranda'),
+                selectedIcon: _nav('beranda', selected: true),
                 label: tx('Beranda'),
               ),
               NavigationDestination(
-                icon: const Icon(Icons.menu_book_outlined),
-                selectedIcon: const Icon(Icons.menu_book),
+                icon: _nav('kelas'),
+                selectedIcon: _nav('kelas', selected: true),
                 label: tx('Kelas'),
               ),
               NavigationDestination(
-                icon: const Icon(Icons.assignment_outlined),
-                selectedIcon: const Icon(Icons.assignment),
+                icon: _nav('tugas'),
+                selectedIcon: _nav('tugas', selected: true),
                 label: tx('Tugas'),
               ),
               NavigationDestination(
-                icon: const Icon(Icons.insights_outlined),
-                selectedIcon: const Icon(Icons.insights),
+                icon: _nav('progres'),
+                selectedIcon: _nav('progres', selected: true),
                 label: tx('Progres'),
               ),
               NavigationDestination(
-                icon: const Icon(Icons.person_outline),
-                selectedIcon: const Icon(Icons.person),
+                icon: _nav('profil'),
+                selectedIcon: _nav('profil', selected: true),
                 label: tx('Profil'),
               ),
             ],
@@ -1107,7 +1265,7 @@ class HomePage extends StatelessWidget {
               context,
               'Belum ada notifikasi baru.',
             ),
-            icon: const Icon(Icons.notifications_none_rounded),
+            icon: rrImage('assets/nav/notifikasi.png', size: 26),
           ),
         ],
       ),
@@ -1198,10 +1356,7 @@ class HomePage extends StatelessWidget {
             ],
           ),
           if (courses.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: Text(tx('Belum ada kelas.')),
-            ),
+            MascotMessage(mascot: 'pikir', text: tx('Belum ada kelas.')),
           ...courses.take(3).map(
                 (course) => CourseCard(
               course: course,
@@ -1229,6 +1384,7 @@ class HomePage extends StatelessWidget {
             children: [
               QuickAction(
                 icon: Icons.qr_code_2,
+                asset: 'assets/feature/qr_code.png',
                 label: tx('Absensi QR'),
                 onTap: () => Navigator.push(
                   context,
@@ -1237,6 +1393,7 @@ class HomePage extends StatelessWidget {
               ),
               QuickAction(
                 icon: Icons.forum_outlined,
+                asset: 'assets/feature/diskusi.png',
                 label: tx('Diskusi'),
                 onTap: () => Navigator.push(
                   context,
@@ -1253,6 +1410,7 @@ class HomePage extends StatelessWidget {
               ),
               QuickAction(
                 icon: Icons.settings_outlined,
+                asset: 'assets/nav/pengaturan.png',
                 label: tx('Pengaturan'),
                 onTap: () => Navigator.push(
                   context,
@@ -1353,12 +1511,14 @@ class QuickAction extends StatelessWidget {
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final String? asset; // gambar dari assets/, bila null pakai ikon
 
   const QuickAction({
     super.key,
     required this.icon,
     required this.label,
     required this.onTap,
+    this.asset,
   });
 
   @override
@@ -1372,7 +1532,9 @@ class QuickAction extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(icon, color: primaryColor, size: 28),
+              asset != null
+                  ? rrImage(asset!, size: 34)
+                  : Icon(icon, color: primaryColor, size: 28),
               const SizedBox(height: 6),
               Text(
                 label,
@@ -1423,7 +1585,8 @@ class _ClassesPageState extends State<ClassesPage> {
               subtitle: 'Pilih kelas untuk membuka materi dan aktivitas.',
             ),
             const SizedBox(height: 20),
-            if (courses.isEmpty) Text(tx('Belum ada kelas.')),
+            if (courses.isEmpty)
+              MascotMessage(mascot: 'pikir', text: tx('Belum ada kelas.')),
             ...courses.map(
                   (course) => CourseCard(
                 course: course,
@@ -1697,9 +1860,7 @@ class _CourseDetailPageState extends State<CourseDetailPage> {
                 children: materials.map((material) {
                   return Card(
                     child: ListTile(
-                      leading: const CircleAvatar(
-                        child: Icon(Icons.description_outlined),
-                      ),
+                      leading: rrImage('assets/feature/materi.png', size: 38),
                       title: Text(material.shownTitle),
                       subtitle: Text(
                         material.meetingNo == null
@@ -2021,6 +2182,14 @@ class _CourseQuizPageState extends State<CourseQuizPage> {
                       ],
                       if (submitted) ...[
                         const SizedBox(height: 14),
+                        Center(
+                          child: rrImage(
+                            score >= 70
+                                ? 'assets/mascot/semangat.png'
+                                : 'assets/mascot/sedih.png',
+                            size: 110,
+                          ),
+                        ),
                         Text(
                           t2('Nilai kamu: $score/100 ($correctCount/${qs.length} benar)',
                               'Your score: $score/100 ($correctCount/${qs.length} correct)'),
@@ -2298,11 +2467,7 @@ class _MaterialDetailPageState extends State<MaterialDetailPage> {
               color: const Color(0xFFE9E5FF),
               borderRadius: BorderRadius.circular(22),
             ),
-            child: const Icon(
-              Icons.menu_book_rounded,
-              size: 76,
-              color: primaryColor,
-            ),
+            child: rrImage('assets/feature/materi.png', size: 96),
           ),
           const SizedBox(height: 24),
           Text(
@@ -2417,15 +2582,14 @@ class _TasksPageState extends State<TasksPage> {
               subtitle: 'Periksa tenggat waktu dan kirim hasil pekerjaanmu.',
             ),
             const SizedBox(height: 20),
-            if (tasks.isEmpty) Text(tx('Belum ada tugas.')),
+            if (tasks.isEmpty)
+              MascotMessage(mascot: 'tidur', text: tx('Belum ada tugas.')),
             ...tasks.map(
                   (task) => Card(
                 margin: const EdgeInsets.only(bottom: 12),
                 child: ListTile(
                   contentPadding: const EdgeInsets.all(16),
-                  leading: const CircleAvatar(
-                    child: Icon(Icons.assignment_outlined),
-                  ),
+                  leading: rrImage('assets/feature/tugas.png', size: 38),
                   title: Text(
                     tx(task.title),
                     style: const TextStyle(fontWeight: FontWeight.bold),
@@ -2578,7 +2742,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
       body: ListView(
         padding: const EdgeInsets.all(22),
         children: [
-          const Icon(Icons.assignment_rounded, size: 64, color: primaryColor),
+          Center(child: rrImage('assets/feature/tugas.png', size: 72)),
           const SizedBox(height: 20),
           Text(
             tx(widget.task.title),
@@ -2674,6 +2838,7 @@ class AppBadge {
   final String desc;
   final String descEn;
   final IconData icon;
+  final String asset; // nama file di assets/badge (tanpa .png)
   final Color color;
   final bool unlocked;
   final String progress; // mis. "2/5"
@@ -2684,6 +2849,7 @@ class AppBadge {
     required this.desc,
     required this.descEn,
     required this.icon,
+    required this.asset,
     required this.color,
     required this.unlocked,
     required this.progress,
@@ -2766,7 +2932,7 @@ class _ProgressPageState extends State<ProgressPage> {
         titleEn: 'First Step',
         desc: 'Tandai satu materi sebagai selesai.',
         descEn: 'Mark one material as completed.',
-        icon: Icons.flag_rounded,
+        icon: Icons.flag_rounded, asset: 'first_step',
         color: const Color(0xFF159B8A),
         unlocked: anyDone,
         progress: anyDone ? '1/1' : '0/1',
@@ -2776,7 +2942,7 @@ class _ProgressPageState extends State<ProgressPage> {
         titleEn: 'Avid Reader',
         desc: 'Capai rata-rata progres kelas 50%.',
         descEn: 'Reach 50% average class progress.',
-        icon: Icons.auto_stories_rounded,
+        icon: Icons.auto_stories_rounded, asset: 'bookworm',
         color: const Color(0xFF6657C8),
         unlocked: average >= 0.5,
         progress: '${(average * 100).round().clamp(0, 50)}/50%',
@@ -2786,7 +2952,7 @@ class _ProgressPageState extends State<ProgressPage> {
         titleEn: 'Course Complete',
         desc: 'Selesaikan semua materi di satu kelas.',
         descEn: 'Finish every material in one class.',
-        icon: Icons.emoji_events_rounded,
+        icon: Icons.emoji_events_rounded, asset: 'penyelesai_tepat_waktu',
         color: const Color(0xFFE89A43),
         unlocked: fullCourse,
         progress: fullCourse ? '1/1' : '0/1',
@@ -2796,7 +2962,7 @@ class _ProgressPageState extends State<ProgressPage> {
         titleEn: 'Task Submitter',
         desc: 'Kumpulkan tugas pertamamu.',
         descEn: 'Submit your first assignment.',
-        icon: Icons.assignment_turned_in_rounded,
+        icon: Icons.assignment_turned_in_rounded, asset: 'deadline_fighter',
         color: const Color(0xFFD76A92),
         unlocked: submissions >= 1,
         progress: p(submissions, 1),
@@ -2806,7 +2972,7 @@ class _ProgressPageState extends State<ProgressPage> {
         titleEn: 'Disciplined',
         desc: 'Kumpulkan 3 tugas.',
         descEn: 'Submit 3 assignments.',
-        icon: Icons.workspace_premium_rounded,
+        icon: Icons.workspace_premium_rounded, asset: 'si_pembelajar_konsisten',
         color: const Color(0xFFB8860B),
         unlocked: submissions >= 3,
         progress: p(submissions, 3),
@@ -2816,7 +2982,7 @@ class _ProgressPageState extends State<ProgressPage> {
         titleEn: 'Always Present',
         desc: 'Absen QR sebanyak 5 kali.',
         descEn: 'Check in via QR 5 times.',
-        icon: Icons.qr_code_scanner_rounded,
+        icon: Icons.qr_code_scanner_rounded, asset: 'rajin_banget',
         color: const Color(0xFF2E86DE),
         unlocked: attendance >= 5,
         progress: p(attendance, 5),
@@ -2826,7 +2992,7 @@ class _ProgressPageState extends State<ProgressPage> {
         titleEn: 'Class Voice',
         desc: 'Buat diskusi pertamamu di forum.',
         descEn: 'Start your first forum discussion.',
-        icon: Icons.record_voice_over_rounded,
+        icon: Icons.record_voice_over_rounded, asset: 'explorer',
         color: const Color(0xFF8E44AD),
         unlocked: myPosts >= 1,
         progress: p(myPosts, 1),
@@ -2836,7 +3002,7 @@ class _ProgressPageState extends State<ProgressPage> {
         titleEn: 'Helper',
         desc: 'Beri 3 balasan di forum diskusi.',
         descEn: 'Post 3 replies in the forum.',
-        icon: Icons.volunteer_activism_rounded,
+        icon: Icons.volunteer_activism_rounded, asset: 'penyemai_semangat',
         color: const Color(0xFF27AE60),
         unlocked: myReplies >= 3,
         progress: p(myReplies, 3),
@@ -2846,7 +3012,7 @@ class _ProgressPageState extends State<ProgressPage> {
         titleEn: 'Popular',
         desc: 'Dapatkan 5 suka dari temanmu.',
         descEn: 'Receive 5 likes from classmates.',
-        icon: Icons.favorite_rounded,
+        icon: Icons.favorite_rounded, asset: 'ruangrakit_explorer',
         color: const Color(0xFFE74C3C),
         unlocked: likesGot >= 5,
         progress: p(likesGot, 5),
@@ -2856,7 +3022,7 @@ class _ProgressPageState extends State<ProgressPage> {
         titleEn: 'Problem Solver',
         desc: 'Balasanmu dipilih sebagai jawaban terbaik.',
         descEn: 'Have a reply picked as the best answer.',
-        icon: Icons.lightbulb_rounded,
+        icon: Icons.lightbulb_rounded, asset: 'si_kutub_buku',
         color: const Color(0xFFF1C40F),
         unlocked: bestAnswers >= 1,
         progress: p(bestAnswers, 1),
@@ -2868,13 +3034,7 @@ class _ProgressPageState extends State<ProgressPage> {
     showDialog<void>(
       context: context,
       builder: (d) => AlertDialog(
-        icon: CircleAvatar(
-          radius: 32,
-          backgroundColor:
-          b.unlocked ? b.color.withValues(alpha: 0.15) : Colors.grey.shade200,
-          child: Icon(b.unlocked ? b.icon : Icons.lock_outline,
-              size: 34, color: b.unlocked ? b.color : Colors.grey),
-        ),
+        icon: badgeImage(b, 84),
         title: Text(t2(b.title, b.titleEn), textAlign: TextAlign.center),
         content: Column(
           mainAxisSize: MainAxisSize.min,
@@ -3050,23 +3210,7 @@ class _ProgressPageState extends State<ProgressPage> {
               Stack(
                 alignment: Alignment.center,
                 children: [
-                  Container(
-                    height: 40,
-                    width: 40,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: b.unlocked
-                          ? LinearGradient(colors: [
-                        b.color.withValues(alpha: 0.85),
-                        b.color,
-                      ])
-                          : null,
-                      color: b.unlocked ? null : Colors.grey.shade200,
-                    ),
-                    child: Icon(b.icon,
-                        size: 22,
-                        color: b.unlocked ? Colors.white : Colors.grey),
-                  ),
+                  badgeImage(b, 42),
                   if (!b.unlocked)
                     const Positioned(
                       right: 0,
@@ -3211,7 +3355,12 @@ class _ProfilePageState extends State<ProfilePage> {
         padding: const EdgeInsets.all(20),
         children: [
           const SizedBox(height: 12),
-          const Center(child: AvatarEditor(radius: 48)),
+          const Center(
+            child: AvatarEditor(
+              radius: 48,
+              roleAsset: 'assets/role/mahasiswa.png',
+            ),
+          ),
           const SizedBox(height: 16),
           Text(
             nameController.text.isEmpty
@@ -3569,7 +3718,7 @@ final List<DiscussionPost> discussionPosts = [
       DiscussionReply(
         id: 'seed-1-r1',
         authorId: 'seed',
-        author: 'Rani',
+        author: 'Ayu',
         role: 'mahasiswa',
         message: 'Terima kasih! 🙏',
         createdAt: DateTime.now().subtract(const Duration(hours: 20)),
@@ -3579,7 +3728,7 @@ final List<DiscussionPost> discussionPosts = [
   DiscussionPost(
     id: 'seed-2',
     authorId: 'seed',
-    author: 'Rani',
+    author: 'Ayu',
     role: 'mahasiswa',
     message:
     'Apa bedanya StatelessWidget dan StatefulWidget di Flutter? Kapan sebaiknya dipakai?',
@@ -3882,8 +4031,7 @@ class _DiscussionPageState extends State<DiscussionPage> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.forum_outlined,
-                          size: 56, color: Colors.grey),
+                      rrImage('assets/mascot/tidur.png', size: 110),
                       const SizedBox(height: 12),
                       Text(
                         t2('Belum ada diskusi di sini. Mulai percakapan pertama!',
@@ -4416,7 +4564,7 @@ class HelpPage extends StatelessWidget {
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: [
-          const Icon(Icons.support_agent, size: 64, color: primaryColor),
+          Center(child: rrImage('assets/mascot/senang.png', size: 110)),
           const SizedBox(height: 12),
           Text(
             tx('Ada yang bisa kami bantu?'),

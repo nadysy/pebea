@@ -118,32 +118,32 @@ class _LecturerDashboardPageState extends State<LecturerDashboardPage> {
     if (ids.isNotEmpty) {
       materials =
           (await supabase
-                  .from('rr_materials')
-                  .select('id')
-                  .inFilter('course_id', ids)
-                  .count(CountOption.exact))
+              .from('rr_materials')
+              .select('id')
+              .inFilter('course_id', ids)
+              .count(CountOption.exact))
               .count;
       assignments =
           (await supabase
-                  .from('rr_assignments')
-                  .select('id')
-                  .inFilter('course_id', ids)
-                  .count(CountOption.exact))
+              .from('rr_assignments')
+              .select('id')
+              .inFilter('course_id', ids)
+              .count(CountOption.exact))
               .count;
       // Baris pengumpulan sudah dibatasi RLS ke kelas milik dosen ini.
       ungraded =
           (await supabase
-                  .from('rr_submissions')
-                  .select('id')
-                  .isFilter('score', null)
-                  .count(CountOption.exact))
+              .from('rr_submissions')
+              .select('id')
+              .isFilter('score', null)
+              .count(CountOption.exact))
               .count;
       pending = rowsOf(
         await supabase
             .from('rr_submissions')
             .select(
-              'id, file_name, submitted_at, rr_assignments(title), rr_profiles(full_name, email)',
-            )
+          'id, file_name, submitted_at, rr_assignments(title), rr_profiles(full_name, email)',
+        )
             .isFilter('score', null)
             .order('submitted_at', ascending: false)
             .limit(5),
@@ -167,7 +167,7 @@ class _LecturerDashboardPageState extends State<LecturerDashboardPage> {
     final user = supabase.auth.currentUser;
     final name =
         user?.userMetadata?['full_name']?.toString() ??
-        (user?.email ?? '').split('@').first;
+            (user?.email ?? '').split('@').first;
 
     return Scaffold(
       appBar: AppBar(
@@ -210,7 +210,7 @@ class _LecturerDashboardPageState extends State<LecturerDashboardPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Icon(Icons.school, color: Colors.white, size: 30),
+                      rrImage('assets/mascot/maskot_utama.png', size: 64),
                       const SizedBox(height: 12),
                       Text(
                         t2(
@@ -227,13 +227,13 @@ class _LecturerDashboardPageState extends State<LecturerDashboardPage> {
                       Text(
                         d['ungraded'] == 0
                             ? t2(
-                                'Tidak ada tugas yang menunggu dinilai.',
-                                'No submissions waiting to be graded.',
-                              )
+                          'Tidak ada tugas yang menunggu dinilai.',
+                          'No submissions waiting to be graded.',
+                        )
                             : t2(
-                                '${d['ungraded']} tugas menunggu dinilai.',
-                                '${d['ungraded']} submissions waiting to be graded.',
-                              ),
+                          '${d['ungraded']} tugas menunggu dinilai.',
+                          '${d['ungraded']} submissions waiting to be graded.',
+                        ),
                         style: const TextStyle(color: Colors.white),
                       ),
                     ],
@@ -361,10 +361,7 @@ class _LecturerDashboardPageState extends State<LecturerDashboardPage> {
                 const SizedBox(height: 8),
                 Card(
                   child: ListTile(
-                    leading: const Icon(
-                      Icons.library_add_outlined,
-                      color: lecturerColor,
-                    ),
+                    leading: rrImage('assets/feature/materi.png', size: 34),
                     title: Text(
                       t2('Tambah materi kelas', 'Add class material'),
                     ),
@@ -374,7 +371,7 @@ class _LecturerDashboardPageState extends State<LecturerDashboardPage> {
                 ),
                 Card(
                   child: ListTile(
-                    leading: const Icon(Icons.add_task, color: lecturerColor),
+                    leading: rrImage('assets/feature/tugas.png', size: 34),
                     title: Text(t2('Buat tugas baru', 'Create new assignment')),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => widget.onGo(2),
@@ -382,10 +379,7 @@ class _LecturerDashboardPageState extends State<LecturerDashboardPage> {
                 ),
                 Card(
                   child: ListTile(
-                    leading: const Icon(
-                      Icons.forum_outlined,
-                      color: lecturerColor,
-                    ),
+                    leading: rrImage('assets/feature/diskusi.png', size: 34),
                     title: Text(tx('Forum Diskusi')),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.push(
@@ -525,11 +519,7 @@ class _LecturerCoursesPageState extends State<LecturerCoursesPage> {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
-                      Icons.class_outlined,
-                      size: 56,
-                      color: lecturerColor,
-                    ),
+                    rrImage('assets/mascot/pikir.png', size: 110),
                     const SizedBox(height: 12),
                     Text(
                       t2(
@@ -563,10 +553,7 @@ class _LecturerCoursesPageState extends State<LecturerCoursesPage> {
                 final it = list[i];
                 return Card(
                   child: ListTile(
-                    leading: const CircleAvatar(
-                      backgroundColor: Color(0xFFD6F3EE),
-                      child: Icon(Icons.class_, color: lecturerColor),
-                    ),
+                    leading: rrImage('assets/feature/kelola_kelas.png', size: 38),
                     title: Text('${it['name'] ?? it['code']}'),
                     subtitle: Text(
                       '${it['code']} • ${t2('Kelola materi', 'Manage materials')}',
@@ -576,10 +563,7 @@ class _LecturerCoursesPageState extends State<LecturerCoursesPage> {
                       children: [
                         IconButton(
                           tooltip: t2('Absensi', 'Attendance'),
-                          icon: const Icon(
-                            Icons.qr_code_2,
-                            color: lecturerColor,
-                          ),
+                          icon: rrImage('assets/feature/absensi.png', size: 30),
                           onPressed: () => Navigator.push(
                             context,
                             MaterialPageRoute(
@@ -627,7 +611,7 @@ class LecturerProfilePage extends StatelessWidget {
     final user = supabase.auth.currentUser;
     final name =
         user?.userMetadata?['full_name']?.toString() ??
-        (user?.email ?? '').split('@').first;
+            (user?.email ?? '').split('@').first;
 
     return Scaffold(
       appBar: AppBar(title: Text(t2('Profil Dosen', 'Lecturer Profile'))),
@@ -641,6 +625,7 @@ class LecturerProfilePage extends StatelessWidget {
               icon: Icons.school_rounded,
               color: lecturerColor,
               bg: Color(0xFFD6F3EE),
+              roleAsset: 'assets/role/dosen.png',
             ),
           ),
           const SizedBox(height: 16),
@@ -681,7 +666,7 @@ class LecturerProfilePage extends StatelessWidget {
           ),
           Card(
             child: ListTile(
-              leading: const Icon(Icons.forum_outlined, color: lecturerColor),
+              leading: rrImage('assets/feature/diskusi.png', size: 34),
               title: Text(tx('Forum Diskusi')),
               trailing: const Icon(Icons.chevron_right),
               onTap: () => Navigator.push(
@@ -713,7 +698,7 @@ class LecturerProfilePage extends StatelessWidget {
                 MaterialPageRoute(
                   builder: (_) => LoginPage(onThemeChanged: onThemeChanged),
                 ),
-                (_) => false,
+                    (_) => false,
               );
             },
             icon: const Icon(Icons.logout, color: Colors.red),
