@@ -166,7 +166,8 @@ String tx(String text) {
     "RuangRakit LMS • Belajar, bertumbuh, berkarya.": "RuangRakit LMS • Learn, grow, create.",
     "Email dan password wajib diisi.": "Email and password are required.",
     "Akun ini tidak terdaftar sebagai peran yang dipilih.": "This account is not registered with the selected role.",
-    "Pendaftaran berhasil. Silakan masuk.": "Registration successful. Please sign in.",    "Lengkapi data. Password minimal 6 karakter.": "Complete all fields. Password must be at least 6 characters.",
+    "Pendaftaran berhasil. Silakan masuk.": "Registration successful. Please sign in.",
+    "Lengkapi data. Password minimal 6 karakter.": "Complete all fields. Password must be at least 6 characters.",
     "Buat Akun": "Create Account",
     "Gabung dengan RuangRakit": "Join RuangRakit",
     "Isi data berikut untuk membuat akun.": "Fill in the details below to create an account.",
@@ -1041,7 +1042,7 @@ class _RegisterPageState extends State<RegisterPage> {
       if (result.user != null) {
         notifyUser(
           context,
-          'Pendaftaran berhasil. Periksa email untuk verifikasi jika diminta.',
+          'Pendaftaran berhasil. Silakan masuk.',
         );
         Navigator.pop(context);
       }
