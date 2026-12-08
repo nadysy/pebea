@@ -947,7 +947,11 @@ class _LoginPageState extends State<LoginPage> {
                     onPressed: widget.onThemeChanged,
                     child: Text(tx('Ganti tema terang / gelap')),
                   ),
-                  const SizedBox(height: 20),
+                  TextButton(
+                    onPressed: () => appEnglish.value = !appEnglish.value,
+                    child: const Text('🌐 ID / EN',
+                        style: TextStyle(color: Colors.grey)),
+                  ),
                   Text(
                     tx('RuangRakit LMS • Belajar, bertumbuh, berkarya.'),
                     textAlign: TextAlign.center,
